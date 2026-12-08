@@ -10,7 +10,8 @@ The calculations live in `lib/signals.ts` (pure, tested in `lib/signals.test.ts`
 | Trades since launch | REST `GET /onchain/networks/solana/tokens/{coin}/trades/range?from&to&per_page=300&cursor` (all pools, ≤30-day window) | once at page open |
 | New trades | WebSocket `OnchainTrade` (G2), `set_pools` on the coin's pool(s), ~0.1 s | live |
 | Dev wallet, holder count, launchpad status | REST `GET /onchain/networks/solana/tokens/{coin}/info` → `developer_address`, `holders.count`, `launchpad_details` | open + every 60 s |
-| Supply, pool, price | REST `GET /onchain/networks/solana/tokens/{coin}?include=top_pools` → `normalized_total_supply`, pool `base_token_balance`, `total_reserve_in_usd` | open + every 30 s |
+| Supply | REST `GET /onchain/networks/solana/tokens/{coin}?include=top_pools` → `normalized_total_supply`, top pool | open + every 60 s |
+| Pool, price, pool totals | REST `GET /onchain/networks/solana/pools/{pool}` → `reserve_in_usd`, `base_token_price_usd`, `volume_usd.h1`, `transactions.m5` | every refresh |
 | Top holders | REST `GET /onchain/networks/solana/tokens/{coin}/top_holders?holders=40` | open + every 30 s |
 | Holder count 15 min ago | REST holders chart `GET /onchain/networks/solana/tokens/{coin}/holders_chart`, else our own snapshot | open + every 60 s |
 | Pool buy/sell counts (home list) | WebSocket `OnchainPoolStats` (G5) | live |
@@ -20,7 +21,7 @@ A trade = sender wallet, buy/sell, coin amount, USD value, USD price, time. REST
 
 ## Groups (who holds the supply)
 
-- **pool**: pool `base_token_balance` / supply. Any top-holder row with the same amount (±0.5%) is the pool and is never counted as a holder.
+- **pool**: the pool's coin balance / supply. Checked 8 Dec: the pool endpoint has no `base_token_balance`, so the balance is the pool's row in top holders (Analyst key), or else estimated as `reserve_in_usd / 2 / price` (a PumpSwap pool holds equal value on both sides) and marked as an estimate. Any top-holder row with the same amount (±0.5%) is the pool and is never counted as a holder.
 - **dev**: `developer_address`.
 - **launch buyers**: the first 50 wallets to buy, dev excluded.
 - **top holders**: the 10 largest non-pool holders, minus dev and launch buyers (they stay in their own group).
@@ -70,3 +71,13 @@ Balance of a wallet = CoinGecko's top-holder amount when listed, otherwise its n
 3. `info.developer_address` on fresh pump.fun coins.
 4. WebSocket G2 on a PumpSwap pool: fields, delay, base token.
 5. Credits used per coin-hour.
+
+## Free (Demo) key mode, checked 8 Dec
+
+Works: token info, token data, pool, pool OHLCV (minute), pool trades (latest 300). Locked (401, Analyst): top holders, holders chart, trades by time range, token trades, wallet trades; the WebSocket needs a paid plan.
+
+On the free key the X-ray:
+- polls the pool's latest trades and keeps every trade it has seen since the page started watching;
+- takes the 1-hour volume and 5-minute buy/sell counts from the pool's own totals, and the dev's share from token info;
+- fills the chart from minute candles;
+- shows no launch buyers, no "new buyer" tags and no top holders (these need trades since launch and the holder list), and says so on the page.

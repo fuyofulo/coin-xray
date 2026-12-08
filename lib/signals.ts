@@ -19,7 +19,8 @@ export function computeXray(inp: XrayInput): Xray {
   const now = inp.now;
   const S = inp.supply > 0 ? inp.supply : 1;
   const pp = (tokens: number) => (tokens / S) * 100;
-  const LBN = inp.launchBuyers ?? DEFAULTS.launchBuyers;
+  const full = inp.historyComplete ?? true;
+  const LBN = full ? inp.launchBuyers ?? DEFAULTS.launchBuyers : 0; // launch buyers need trades since launch
   const RPT = inp.repeatTrades ?? DEFAULTS.repeatTrades;
   const FEED = inp.feedSize ?? DEFAULTS.feedSize;
   const notes: string[] = [];
@@ -78,7 +79,7 @@ export function computeXray(inp: XrayInput): Xray {
   const nowPct: Record<GroupKey, number> = { pool: 0, launch: 0, top: 0, dev: 0, rest: 0 };
   if (inp.poolTokens != null) nowPct.pool = pp(inp.poolTokens);
   else notes.push('Pool balance unknown: the pool share is counted in "everyone else".');
-  if (dev) nowPct.dev = pp(balNow(dev));
+  if (dev) nowPct.dev = inp.devHoldPct ?? pp(balNow(dev));
   else notes.push('Dev wallet unknown.');
   for (const w of launchIdx.keys()) nowPct.launch += pp(balNow(w));
   for (const w of top10) if (groupOf(w) === 'top') nowPct.top += pp(balNow(w));
@@ -119,10 +120,16 @@ export function computeXray(inp: XrayInput): Xray {
     for (const t of trades) { if (t.t > ms) break; if (t.priceUsd > 0) p = t.priceUsd; }
     return p;
   };
-  const lastPrice = last ? priceAt(now) : null;
-  const p5 = priceAt(now - 5 * MIN);
+  const candleBefore = (ms: number) => {
+    let p: number | null = null;
+    for (const c of inp.candles ?? []) if (c.t <= ms && c.close > 0) p = c.close;
+    return p;
+  };
+  const lastPrice = last ? priceAt(now) : candleBefore(now);
+  const p5 = priceAt(now - 5 * MIN) ?? candleBefore(now - 5 * MIN);
   let athPrice = 0;
   for (const t of trades) if (t.priceUsd > athPrice) athPrice = t.priceUsd;
+  for (const c of inp.candles ?? []) if (c.t <= now && c.close > athPrice) athPrice = c.close;
   const inWindow = (ms: number) => trades.filter((t) => t.t > now - ms);
   const h1 = inWindow(60 * MIN);
   const m5 = inWindow(5 * MIN);
@@ -132,9 +139,9 @@ export function computeXray(inp: XrayInput): Xray {
     mcap: lastPrice != null ? lastPrice * S : null,
     mcapChange5mPct: lastPrice != null && p5 ? (lastPrice / p5 - 1) * 100 : null,
     ath: athPrice > 0 ? athPrice * S : null,
-    vol1h: h1.reduce((s, t) => s + t.usd, 0),
-    buys5m: m5.filter((t) => t.side === 'buy').length,
-    sells5m: m5.filter((t) => t.side === 'sell').length,
+    vol1h: inp.poolStats?.vol1h ?? h1.reduce((s, t) => s + t.usd, 0),
+    buys5m: inp.poolStats?.buys5m ?? m5.filter((t) => t.side === 'buy').length,
+    sells5m: inp.poolStats?.sells5m ?? m5.filter((t) => t.side === 'sell').length,
     holders: inp.holderCount,
     holdersDelta15m,
     lastTradeAgoMs: last ? now - last.t : null,
@@ -143,19 +150,23 @@ export function computeXray(inp: XrayInput): Xray {
 
   // ---- chart: one-minute buckets, close market cap + buy/sell volume ----
   const minutes: Minute[] = [];
-  if (trades.length) {
+  const candles = (inp.candles ?? []).filter((c) => c.t <= now && c.close > 0).sort((a, b) => a.t - b.t);
+  const candleAt = new Map(candles.map((c) => [Math.floor(c.t / MIN) * MIN, c.close]));
+  const firstT = Math.min(trades[0]?.t ?? Infinity, candles[0]?.t ?? Infinity);
+  if (Number.isFinite(firstT)) {
     const nowMin = Math.floor(now / MIN) * MIN;
-    const start = Math.max(Math.floor(trades[0].t / MIN) * MIN, nowMin - (DEFAULTS.chartMinutes - 1) * MIN);
-    let close = priceAt(start - 1) ?? trades[0].priceUsd;
+    const start = Math.max(Math.floor(firstT / MIN) * MIN, nowMin - (DEFAULTS.chartMinutes - 1) * MIN);
+    let close = priceAt(start - 1) ?? [...candles].reverse().find((c) => c.t < start)?.close ?? trades[0]?.priceUsd ?? candles[0].close;
     let i = trades.findIndex((t) => t.t >= start);
     if (i < 0) i = trades.length;
     for (let m = start; m <= nowMin; m += MIN) {
-      let buyUsd = 0, sellUsd = 0;
+      let buyUsd = 0, sellUsd = 0, traded = false;
       for (; i < trades.length && trades[i].t < m + MIN; i++) {
         const t = trades[i];
         if (t.side === 'buy') buyUsd += t.usd; else sellUsd += t.usd;
-        if (t.priceUsd > 0) close = t.priceUsd;
+        if (t.priceUsd > 0) { close = t.priceUsd; traded = true; }
       }
+      if (!traded && candleAt.has(m)) close = candleAt.get(m)!;
       minutes.push({ t: m, mcap: close * S, buyUsd, sellUsd });
     }
   }
@@ -198,10 +209,10 @@ export function computeXray(inp: XrayInput): Xray {
   for (const f of firstTrade.values()) if (f.side === 'buy' && f.t > now - 15 * MIN) newBuyers++;
   const tiles: Tiles = {
     topSold5mPct: pp(topSold),
-    launchHoldPct: nowPct.launch,
+    launchHoldPct: full ? nowPct.launch : null,
     devHoldPct: dev ? nowPct.dev : null,
     repeatVol1hPct: h1Usd > 0 ? (repeatUsd / h1Usd) * 100 : null,
-    newBuyers15m: newBuyers,
+    newBuyers15m: full ? newBuyers : null,
     holdersDelta15m,
   };
 
@@ -213,7 +224,7 @@ export function computeXray(inp: XrayInput): Xray {
     const times = walletTimes.get(t.wallet) ?? [];
     const inHour = countBetween(times, t.t - 60 * MIN, t.t);
     if (inHour >= RPT) tags.push('RPT');
-    if (firstTrade.get(t.wallet) === t) tags.push('NEW');
+    if (full && firstTrade.get(t.wallet) === t) tags.push('NEW');
     const before = balBefore[i];
     const bagSoldPct = t.side === 'sell' && before > 0 && before >= t.tokens * 0.999 ? Math.min(100, (t.tokens / before) * 100) : null;
     feed.push({ t: t.t, side: t.side, usd: t.usd, mcap: t.priceUsd * S, tags, wallet: t.wallet, bagSoldPct, tx: t.tx });

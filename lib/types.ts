@@ -28,9 +28,13 @@ export interface XrayInput {
   holderCount: number | null; // token info holders.count
   holderCountAgo15m: number | null; // from the holders chart or our own snapshot
   trades: Trade[]; // every trade we have since launch, any order
+  candles?: { t: number; close: number }[]; // 1-minute price closes (USD); fill the chart where we have no trades
   launchBuyers?: number; // how many first buyers count as "launch buyers" (default 50)
   repeatTrades?: number; // trades in one hour that make a wallet "repeat" (default 10)
   feedSize?: number; // rows in the trades feed (default 40)
+  historyComplete?: boolean; // false when we only hold trades since we started watching (free key)
+  devHoldPct?: number | null; // dev share from token info; wins over the trade-based estimate
+  poolStats?: { vol1h: number | null; buys5m: number | null; sells5m: number | null }; // pool totals; win over our own counts
 }
 
 export type GroupKey = 'pool' | 'launch' | 'top' | 'dev' | 'rest';
@@ -83,10 +87,10 @@ export interface HolderRow {
 
 export interface Tiles {
   topSold5mPct: number; // supply sold by current top-10 holders in 5 min
-  launchHoldPct: number;
+  launchHoldPct: number | null; // null when we don't have trades since launch
   devHoldPct: number | null; // null when the dev is unknown
   repeatVol1hPct: number | null; // null when no volume in the hour
-  newBuyers15m: number;
+  newBuyers15m: number | null; // null when we don't have trades since launch
   holdersDelta15m: number | null;
 }
 

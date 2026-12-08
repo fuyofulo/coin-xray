@@ -132,6 +132,30 @@ describe('computeXray', () => {
     expect(x.stats.mcapChange5mPct).toBeCloseTo(0);
   });
 
+  it('fills the chart from candles before the first trade we saw', () => {
+    const candles = [0, 1, 2, 3].map((m) => ({ t: T0 + m * MIN, close: 0.0001 * (m + 1) }));
+    const x = computeXray(base([tr(29, 'A', 'buy', 1_000_000, 0.0002)], { candles }));
+    expect(x.minutes).toHaveLength(31);
+    expect(x.minutes[3].mcap).toBeCloseTo(0.0004 * S);
+    expect(x.minutes[10].mcap).toBeCloseTo(0.0004 * S); // carried
+    expect(x.minutes[29].mcap).toBeCloseTo(0.0002 * S);
+    expect(x.stats.ath).toBeCloseTo(0.0004 * S);
+    const y = computeXray(base([], { candles }));
+    expect(y.stats.mcap).toBeCloseTo(0.0004 * S);
+  });
+
+  it('without launch history: no launch buyers, no NEW, pool and info figures win', () => {
+    const trades = [tr(20, 'A', 'buy', 8_000_000), tr(29, 'A', 'sell', 2_000_000), tr(29.5, 'DEV', 'sell', 1_000_000)];
+    const x = computeXray(base(trades, { historyComplete: false, devHoldPct: 3.2, poolStats: { vol1h: 5000, buys5m: 40, sells5m: 30 } }));
+    expect(x.launchBuyerWallets).toEqual([]);
+    expect(x.tiles.launchHoldPct).toBeNull();
+    expect(x.tiles.newBuyers15m).toBeNull();
+    expect(x.tiles.devHoldPct).toBeCloseTo(3.2);
+    expect(x.feed.flatMap((r) => r.tags)).not.toContain('NEW');
+    expect(x.feed.flatMap((r) => r.tags).some((t) => t.startsWith('LB#'))).toBe(false);
+    expect(x.stats).toMatchObject({ vol1h: 5000, buys5m: 40, sells5m: 30 });
+  });
+
   it('works with no trades', () => {
     const x = computeXray(base([], { dev: null, poolTokens: null }));
     expect(x.stats.mcap).toBeNull();

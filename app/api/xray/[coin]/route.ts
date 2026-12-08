@@ -1,0 +1,16 @@
+import type { NextRequest } from 'next/server';
+import { CgError, cgUsage } from '@/lib/coingecko';
+import { loadXray } from '@/lib/source';
+
+// One snapshot of the X-ray for a coin (the live page will stream these).
+export async function GET(_req: NextRequest, ctx: RouteContext<'/api/xray/[coin]'>) {
+  const { coin } = await ctx.params;
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(coin)) return Response.json({ error: 'not a Solana address' }, { status: 400 });
+  try {
+    const { meta, xray } = await loadXray(coin);
+    return Response.json({ meta, xray, usage: cgUsage() });
+  } catch (e) {
+    const status = e instanceof CgError ? e.status : 500;
+    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: status === 404 ? 404 : 502 });
+  }
+}
