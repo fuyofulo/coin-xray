@@ -130,6 +130,7 @@ export function computeXray(inp: XrayInput): Xray {
   let athPrice = 0;
   for (const t of trades) if (t.priceUsd > athPrice) athPrice = t.priceUsd;
   for (const c of inp.candles ?? []) if (c.t <= now && c.close > athPrice) athPrice = c.close;
+  if (inp.athPriceUsd && inp.athPriceUsd > athPrice) athPrice = inp.athPriceUsd;
   const inWindow = (ms: number) => trades.filter((t) => t.t > now - ms);
   const h1 = inWindow(60 * MIN);
   const m5 = inWindow(5 * MIN);

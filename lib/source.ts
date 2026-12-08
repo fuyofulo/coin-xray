@@ -29,12 +29,29 @@ interface CoinState {
   trades: Trade[];
   holderCounts: { t: number; count: number }[];
   backfilled: boolean;
-  static?: { info: J; token: J; fetched: number };
+  cache: Map<string, { at: number; p: Promise<J> }>;
+}
+
+// Seconds between refreshes per endpoint. Free-key pool trades are cached 60 s upstream (s-maxage=60, checked 8 Dec),
+// and one response spans ~3 min on a busy coin, so polling every 30 s misses nothing.
+const TTL = {
+  demo: { info: 120e3, token: 300e3, pool: 60e3, ohlcv: 300e3, ohlcvH: 300e3, trades: 30e3 },
+  pro: { info: 60e3, token: 300e3, pool: 30e3, ohlcv: 300e3, ohlcvH: 300e3, trades: 10e3 },
+} as const;
+
+// Fetch at most once per ttl; concurrent callers share one request; a failed fetch is retried next time.
+function every(s: CoinState, k: string, ttl: number, now: number, fn: () => Promise<J>): Promise<J> {
+  const c = s.cache.get(k);
+  if (c && now - c.at < ttl) return c.p;
+  const p = fn();
+  s.cache.set(k, { at: now, p });
+  p.catch(() => { if (s.cache.get(k)?.p === p) s.cache.delete(k); });
+  return p;
 }
 const states = new Map<string, CoinState>();
 const st = (coin: string) => {
   let s = states.get(coin);
-  if (!s) states.set(coin, (s = { trades: [], holderCounts: [], backfilled: false }));
+  if (!s) states.set(coin, (s = { trades: [], holderCounts: [], backfilled: false, cache: new Map() }));
   return s;
 };
 
@@ -50,33 +67,32 @@ export async function loadXray(coin: string, now = Date.now()): Promise<{ meta: 
   const gated: string[] = [];
   const plan = cgConfig().plan;
 
-  // Info and token data change slowly: refresh at most every 60 s.
-  if (!s.static || now - s.static.fetched > 60_000) {
-    const [info, token] = await Promise.all([
-      cg<J>(`/onchain/networks/${NET}/tokens/${coin}/info`),
-      cg<J>(`/onchain/networks/${NET}/tokens/${coin}?include=top_pools`),
-    ]);
-    s.static = { info, token, fetched: now };
-  }
-  const ia: J = s.static.info?.data?.attributes ?? {};
-  const ta: J = s.static.token?.data?.attributes ?? {};
+  // Each endpoint has its own refresh time; many viewers of one coin share the same calls.
+  const T = TTL[plan];
+  const [info, token] = await Promise.all([
+    every(s, 'info', T.info, now, () => cg<J>(`/onchain/networks/${NET}/tokens/${coin}/info`)),
+    every(s, 'token', T.token, now, () => cg<J>(`/onchain/networks/${NET}/tokens/${coin}?include=top_pools`)),
+  ]);
+  const ia: J = info?.data?.attributes ?? {};
+  const ta: J = token?.data?.attributes ?? {};
   const supply = n(ta.normalized_total_supply) ?? 1e9;
   const pool: string | null =
     ia.launchpad_details?.migrated_destination_pool_address ??
-    s.static.token?.data?.relationships?.top_pools?.data?.[0]?.id?.replace(`${NET}_`, '') ?? null;
+    token?.data?.relationships?.top_pools?.data?.[0]?.id?.replace(`${NET}_`, '') ?? null;
 
   const holderCount = n(ia.holders?.count);
-  if (holderCount != null) s.holderCounts.push({ t: now, count: holderCount });
+  if (holderCount != null && s.holderCounts.at(-1)?.count !== holderCount) s.holderCounts.push({ t: now, count: holderCount });
   s.holderCounts = s.holderCounts.filter((h) => h.t > now - 3 * 3600_000);
 
   // Pool, candles, latest trades every refresh.
-  const [poolBody, ohlcv, poolTrades] = pool
+  const [poolBody, ohlcv, poolTrades, ohlcvH] = pool
     ? await Promise.all([
-        cg<J>(`/onchain/networks/${NET}/pools/${pool}`),
-        cg<J>(`/onchain/networks/${NET}/pools/${pool}/ohlcv/minute?aggregate=1&limit=200&currency=usd&token=${coin}`),
-        cg<J>(`/onchain/networks/${NET}/pools/${pool}/trades`),
+        every(s, 'pool', T.pool, now, () => cg<J>(`/onchain/networks/${NET}/pools/${pool}`)),
+        every(s, 'ohlcv', T.ohlcv, now, () => cg<J>(`/onchain/networks/${NET}/pools/${pool}/ohlcv/minute?aggregate=1&limit=200&currency=usd&token=${coin}`)),
+        every(s, 'trades', T.trades, now, () => cg<J>(`/onchain/networks/${NET}/pools/${pool}/trades`)),
+        every(s, 'ohlcvH', T.ohlcvH, now, () => cg<J>(`/onchain/networks/${NET}/pools/${pool}/ohlcv/hour?aggregate=1&limit=1000&currency=usd&token=${coin}`)),
       ])
-    : [null, null, null];
+    : [null, null, null, null];
   const pa: J = poolBody?.data?.attributes ?? {};
   const fresh = ((poolTrades?.data ?? []) as J[]).map((d) => tradeFromRest(d as { attributes: J }, coin)).filter(Boolean) as Trade[];
 
@@ -84,10 +100,10 @@ export async function loadXray(coin: string, now = Date.now()): Promise<{ meta: 
   if (!s.backfilled && !isLocked('history', now)) {
     const from = Math.floor(Date.parse(ia.launchpad_details?.completed_at ?? pa.pool_created_at ?? '') / 1000) || Math.floor(now / 1000) - 86400;
     const start = Math.max(from - 3 * 3600, Math.floor(now / 1000) - 29 * 86400); // a little before graduation to catch the curve
+    s.backfilled = true; // set first so a second viewer doesn't start another backfill
     const hist = await backfill(coin, start, Math.floor(now / 1000));
     if (hist === null) { gated.push('history'); lock('history', now); }
     else s.trades = mergeTrades(s.trades, hist);
-    s.backfilled = true;
   } else if (isLocked('history', now)) gated.push('history');
   s.trades = mergeTrades(s.trades, fresh);
 
@@ -103,7 +119,11 @@ export async function loadXray(coin: string, now = Date.now()): Promise<{ meta: 
   const poolTokens = balance ?? (reserve && price ? reserve / 2 / price : null);
 
   const ago15 = [...s.holderCounts].reverse().find((h) => h.t <= now - 15 * 60_000)?.count ?? null;
-  const candles = ((ohlcv?.data?.attributes?.ohlcv_list ?? []) as number[][]).map((c) => ({ t: c[0] * 1000, close: c[4] }));
+  const minuteRows = (ohlcv?.data?.attributes?.ohlcv_list ?? []) as number[][];
+  const hourRows = (ohlcvH?.data?.attributes?.ohlcv_list ?? []) as number[][];
+  const candles = minuteRows.map((c) => ({ t: c[0] * 1000, close: c[4] }));
+  // [t, open, high, low, close, volume]; a stray wick from one odd trade still counts, as on any chart
+  const athPriceUsd = Math.max(0, ...hourRows.map((c) => c[2]), ...minuteRows.map((c) => c[2])) || null;
 
   const xray = computeXray({
     now,
@@ -116,6 +136,7 @@ export async function loadXray(coin: string, now = Date.now()): Promise<{ meta: 
     holderCountAgo15m: ago15,
     trades: s.trades,
     candles,
+    athPriceUsd,
     historyComplete: !gated.includes('history'),
     devHoldPct: n(ia.developer_holding_percentage),
     poolStats: {
