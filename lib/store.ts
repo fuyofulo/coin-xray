@@ -186,7 +186,7 @@ export function listSignals(now = Date.now()): Record<string, ListSignal> {
     for (const r of latest) { if (!bal.has(r.mint)) bal.set(r.mint, new Map()); bal.get(r.mint)!.set(r.owner, r.amount); }
     const byMint = new Map<string, typeof ev>();
     for (const e of ev) { if (!byMint.has(e.mint)) byMint.set(e.mint, []); byMint.get(e.mint)!.push(e); }
-    const f = (v: number) => (v >= 10 ? v.toFixed(0) : v.toFixed(1));
+    const f = (v: number) => (v >= 10 || v < 0.05 ? v.toFixed(0) : v.toFixed(1));
     for (const c of coins) {
       if (c.state !== 'live') { out[c.mint] = { state: 'dead', text: null, tone: 'dim' }; continue; }
       const es = byMint.get(c.mint) ?? [];
@@ -205,7 +205,7 @@ export function listSignals(now = Date.now()): Record<string, ListSignal> {
           const bought = ws.reduce((x, w) => x + w.boughtPct, 0);
           const m = bal.get(c.mint);
           const held = ws.reduce((x, w) => x + (m?.get(w.owner) ?? 0), 0) / 1e7; // coin units → % of 1B supply
-          if (ws.length && ws.some((w) => m?.has(w.owner))) s ={ state: 'live', text: `bundle holds ${f(held)}% (got ${f(bought)}%)`, tone: 'dim' };
+          if (ws.length && ws.some((w) => m?.has(w.owner))) s ={ state: 'live', text: `launch bundle got ${f(bought)}% · holds ${f(held)}%`, tone: 'dim' };
         }
       }
       out[c.mint] = s;
