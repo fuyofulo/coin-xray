@@ -86,11 +86,23 @@ export function openingPrice(g: Graduation, quoteDecimals: number, baseDecimals 
 }
 
 // --- paced JSON-RPC ---
-let queue: Promise<unknown> = Promise.resolve();
+// One call at a time with a gap. Lanes: 0 = a coin page someone has open, 1 = its one-time launch read, 2 = bonded backfill.
+const lanes: (() => Promise<void>)[][] = [[], [], []];
+let pumping = false;
 let last = 0;
 export const rpcUsage = { day: '', calls: 0, limited: 0 };
 
-export function rpc<T>(method: string, params: unknown[]): Promise<T> {
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (let job = lanes[0].shift() ?? lanes[1].shift() ?? lanes[2].shift(); job; job = lanes[0].shift() ?? lanes[1].shift() ?? lanes[2].shift()) await job();
+  } finally {
+    pumping = false;
+  }
+}
+
+export function rpc<T>(method: string, params: unknown[], opts: { lane?: 0 | 1 | 2 } = {}): Promise<T> {
   const run = async (): Promise<T> => {
     for (let attempt = 0; ; attempt++) {
       const wait = last + GAP_MS() - Date.now();
@@ -116,9 +128,10 @@ export function rpc<T>(method: string, params: unknown[]): Promise<T> {
       return j.result as T;
     }
   };
-  const p = queue.then(run, run);
-  queue = p.catch(() => undefined);
-  return p;
+  return new Promise<T>((resolve, reject) => {
+    lanes[opts.lane ?? 2].push(() => run().then(resolve, reject));
+    void pump();
+  });
 }
 
 export interface SigInfo { signature: string; blockTime: number | null; err: unknown }

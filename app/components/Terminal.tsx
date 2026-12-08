@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { CoinMeta } from '@/lib/source';
-import type { FeedRow, GroupKey, HolderRow, Minute, Mark, Xray } from '@/lib/types';
+import type { ChainSignals, FeedRow, GroupKey, HolderRow, Minute, Mark, Xray } from '@/lib/types';
 import { PasteBox } from './PasteBox';
 import x from './x.module.css';
 
@@ -20,6 +20,7 @@ const GROUP: Record<GroupKey, { label: string; color: string }> = {
 const TAG_STYLE: Record<string, [string, string]> = {
   DEV: ['#2a2f37', '#eef2f6'],
   LB: ['#2e2310', '#f2b33d'],
+  BUNDLE: ['#2e2310', '#f2b33d'],
   TOP: ['#1e1836', '#b9a2ff'],
   NEW: ['#0d2622', '#2fc4a8'],
   RPT: ['#1a1f27', '#8c97a6'],
@@ -160,7 +161,7 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
         <section className={`${x.p} ${x.s6}`}>
           <div className={x.ph}><b>SUPPLY MAP</b><span>1 cell = 1% of supply</span><span className={x.right}>ring = changed hands · 15m</span></div>
           <SupplyMap d={d} />
-          {holdersLocked && (
+          {holdersLocked && !xray.chain && (
             <div className={x.lock}>
               <b>Top holders and launch buyers need CoinGecko&apos;s Analyst key.</b> This free key sees the pool{meta.poolTokensEstimated ? ' (estimated from its liquidity)' : ''} and the dev; everything else counts as &ldquo;everyone else&rdquo;.
             </div>
@@ -187,13 +188,28 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
           <div className={x.ph}>
             <b>TOP HOLDERS</b>
             <span>excl. pool {pct(xray.groups.find((g) => g.key === 'pool')?.pct)}</span>
-            <span className={x.right}>Δ = 15m</span>
+            <span className={x.right}>{xray.chain ? 'Solana · every 10 s' : 'Δ = 15m'}</span>
           </div>
-          {holdersLocked ? (
-            <div className={x.lock}><b>Needs CoinGecko&apos;s Analyst key</b> (top token holders endpoint). It will fill in here once the key is set.</div>
+          {xray.chain ? (
+            <ChainHolders c={xray.chain} />
+          ) : holdersLocked ? (
+            <div className={x.lock}><b>Reading holders from Solana…</b></div>
           ) : (
             <Holders rows={xray.topHolders} />
           )}
+        </section>
+
+        <section className={`${x.p} ${x.s7}`}>
+          <div className={x.ph}>
+            <b>HOLDER MOVES</b><span>balance changes of 0.1%+ of supply</span>
+            <span className={x.right}>{xray.chain ? `watching ${ago(xray.chain.watchingMs)}` : ''}</span>
+          </div>
+          <Moves c={xray.chain} />
+        </section>
+
+        <section className={`${x.p} ${x.s5}`}>
+          <div className={x.ph}><b>LAUNCH</b><span>first 10 s after create, from Solana</span></div>
+          <LaunchBox c={xray.chain} />
         </section>
 
         {xray.notes.length > 0 && (
@@ -368,15 +384,35 @@ function SupplyMap({ d }: { d: Resp }) {
 function Tiles({ d }: { d: Resp }) {
   const { xray, meta } = d;
   const t = xray.tiles;
-  const holdersLocked = meta.gated.includes('holders');
+  const c = xray.chain;
   const historyLocked = meta.gated.includes('history');
-  const LOCK = 'needs Analyst key';
+  const watched = c ? `after 5 min of watching (${ago(c.watchingMs)} so far)` : 'reading Solana…';
+  const b = c?.bundle;
+  const launchSub =
+    c?.launch.state === 'reading' ? 'reading the launch from Solana…'
+    : c?.launch.state === 'unavailable' ? c.launch.reason
+    : b ? `got ${b.boughtPct.toFixed(1)}% in the first 10 s · ${b.soldOut}/${b.wallets} sold out` : 'reading Solana…';
+  const big = c?.biggest;
   const tiles: { k: string; v: string | null; d?: string; dc?: string; fill?: number; sub: string; right?: string }[] = [
-    { k: 'top 10 sold · 5m', v: holdersLocked ? null : pct(t.topSold5mPct), fill: t.topSold5mPct * 10, sub: holdersLocked ? LOCK : 'of supply' },
-    { k: 'launch buyers hold', v: t.launchHoldPct == null ? null : pct(t.launchHoldPct), fill: t.launchHoldPct ?? 0, sub: t.launchHoldPct == null ? LOCK : `${xray.launchBuyerWallets.length} first buyers`, right: 'of supply' },
-    { k: 'dev holds', v: t.devHoldPct == null ? null : pct(t.devHoldPct, 2), fill: (t.devHoldPct ?? 0) * 5, sub: meta.dev ? short(meta.dev) : 'dev unknown', right: 'token info' },
+    {
+      k: 'top 10 let go · 5m', v: c?.top10.out5m == null ? null : pct(c.top10.out5m, 2), fill: (c?.top10.out5m ?? 0) * 10,
+      sub: c?.top10.out5m == null ? watched : `${c.top10.sellers5m} of them sold or sent`, right: c ? `hold ${pct(c.top10.pct)}` : '',
+    },
+    {
+      k: 'biggest wallet', v: big ? pct(big.pct, 2) : null, d: big?.d5m != null ? `${sgn(big.d5m, 2)} 5m` : '', dc: dcol(big?.d5m), fill: (big?.pct ?? 0) * 5,
+      sub: big ? (big.dropIfSoldPct != null ? `selling it all moves price −${big.dropIfSoldPct.toFixed(0)}%` : short(big.address)) : 'reading Solana…',
+      right: big?.tag ?? (big ? short(big.address) : ''),
+    },
+    {
+      k: 'launch bundle holds', v: b ? pct(b.holdPct) : null, d: b?.d5m != null ? `${sgn(b.d5m)} 5m` : '', dc: dcol(b?.d5m), fill: b?.holdPct ?? 0,
+      sub: launchSub, right: b ? `${b.wallets} wallets` : '',
+    },
+    {
+      k: 'dev holds', v: t.devHoldPct == null ? null : pct(t.devHoldPct, 2), d: c?.dev?.d5m != null ? `${sgn(c.dev.d5m, 2)} 5m` : '', dc: dcol(c?.dev?.d5m), fill: (t.devHoldPct ?? 0) * 5,
+      sub: c?.dev?.boughtPct != null ? `bought ${c.dev.boughtPct.toFixed(2)}% at launch` : meta.dev ? short(meta.dev) : 'dev unknown',
+      right: meta.dev ? short(meta.dev) : '',
+    },
     { k: 'repeat volume · 1h', v: t.repeatVol1hPct == null ? null : pct(t.repeatVol1hPct, 0), fill: t.repeatVol1hPct ?? 0, sub: 'wallets with 10+ trades', right: historyLocked ? 'of volume seen' : 'of volume' },
-    { k: 'new buyers · 15m', v: t.newBuyers15m == null ? null : String(t.newBuyers15m), sub: t.newBuyers15m == null ? LOCK : 'first trade in this coin' },
     { k: 'holders · 15m', v: t.holdersDelta15m == null ? null : sgn(t.holdersDelta15m, 0), dc: dcol(t.holdersDelta15m), sub: t.holdersDelta15m == null ? 'after 15 min of watching' : `${xray.stats.holders?.toLocaleString('en-US')} total`, right: 'net new' },
   ];
   return (
@@ -384,7 +420,7 @@ function Tiles({ d }: { d: Resp }) {
       {tiles.map((g) => (
         <div key={g.k} className={`${x.p} ${x.tile} ${g.v == null ? x.tileOff : ''}`}>
           <span className={x.k}>{g.k}</span>
-          <div className={x.tv}><b style={{ color: g.v == null ? 'var(--dim)' : g.dc }}>{g.v ?? '–'}</b></div>
+          <div className={x.tv}><b style={{ color: g.v == null ? 'var(--dim)' : g.d ? undefined : g.dc }}>{g.v ?? '–'}</b>{g.d && <span style={{ color: g.dc, fontSize: 11, marginLeft: 6 }}>{g.d}</span>}</div>
           <div className={x.meter}><div style={{ width: `${Math.max(0, Math.min(100, g.fill ?? 0))}%`, opacity: g.v == null ? 0 : 1 }} /></div>
           <div className={x.tsub}><span>{g.sub}</span><span>{g.right}</span></div>
         </div>
@@ -435,6 +471,66 @@ function Holders({ rows }: { rows: HolderRow[] }) {
           <div style={{ height: 6, background: 'var(--line2)' }}><div style={{ height: 6, width: `${(h.pct / maxP) * 100}%`, background: h.tag?.startsWith('LB') ? 'var(--c-launch)' : h.tag === 'DEV' ? 'var(--c-dev)' : 'var(--c-top)' }} /></div>
         </div>
       ))}
+    </div>
+  );
+}
+
+const barColor = (tag: string | null) => (tag === 'BUNDLE' ? 'var(--c-launch)' : tag === 'DEV' ? 'var(--c-dev)' : 'var(--c-top)');
+const solscan = (a: string) => `https://solscan.io/account/${a}`;
+
+function ChainHolders({ c }: { c: ChainSignals }) {
+  if (!c.top.length) return <div className={x.empty}>No holder list yet.</div>;
+  const maxP = Math.max(...c.top.map((r) => r.pct), 0.1);
+  return (
+    <div className={x.scroll}>
+      <div className={`${x.tr} ${x.chainRow} ${x.k} ${x.head}`}><span>#</span><span>wallet</span><span>who</span><span className={x.num}>%</span><span className={x.num}>Δ 5m</span><span className={x.num}>Δ 15m</span></div>
+      {c.top.slice(0, 15).map((h) => (
+        <div key={h.address} className={`${x.tr} ${x.chainRow}`} style={{ backgroundImage: `linear-gradient(90deg, color-mix(in srgb, ${barColor(h.tag)} 14%, transparent) ${(h.pct / maxP) * 100}%, transparent 0)` }}>
+          <span style={{ color: 'var(--dim)' }}>{h.rank}</span>
+          <a className={x.wallet} href={solscan(h.address)} target="_blank" rel="noreferrer">{short(h.address)}</a>
+          <span>{h.tag && <span className={x.tag} style={tagStyle(h.tag)}>{h.tag}</span>}</span>
+          <span className={x.num} style={{ color: 'var(--bright)' }}>{h.pct.toFixed(2)}</span>
+          <span className={x.num} style={{ color: dcol(h.d5m) }}>{h.d5m == null ? '–' : sgn(h.d5m, 2)}</span>
+          <span className={x.num} style={{ color: dcol(h.d15m) }}>{h.d15m == null ? '–' : sgn(h.d15m, 2)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const HOW: Record<string, string> = { sold: 'sold', bought: 'bought', sent: 'sent out', received: 'received' };
+
+function Moves({ c }: { c: ChainSignals | null }) {
+  if (!c) return <div className={x.empty}>Reading balances from Solana…</div>;
+  if (!c.moves.length) return <div className={x.empty}>No wallet has moved 0.1% of supply or more in the last 30 min of watching ({ago(c.watchingMs)} so far).</div>;
+  return (
+    <div className={x.scroll}>
+      <div className={`${x.tr} ${x.moveRow} ${x.k} ${x.head}`}><span>time</span><span>wallet</span><span>who</span><span>did</span><span className={x.num}>supply</span><span className={x.num}>now</span></div>
+      {c.moves.map((m) => (
+        <div key={`${m.address}-${m.t}`} className={`${x.tr} ${x.moveRow}`}>
+          <span style={{ color: 'var(--dim)' }}>{hhmmss(m.t)}</span>
+          <a className={x.wallet} href={solscan(m.address)} target="_blank" rel="noreferrer">{short(m.address)}</a>
+          <span>{m.tag && <span className={x.tag} style={tagStyle(m.tag)}>{m.tag}</span>}</span>
+          <span style={{ color: m.deltaPct < 0 ? 'var(--sell)' : 'var(--buy)' }}>{HOW[m.how] ?? m.how}{m.all ? ' all' : ''}</span>
+          <span className={x.num} style={{ color: dcol(m.deltaPct) }}>{sgn(m.deltaPct, 2)}%</span>
+          <span className={x.num} style={{ color: 'var(--bright)' }}>{m.nowPct.toFixed(2)}%</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LaunchBox({ c }: { c: ChainSignals | null }) {
+  if (!c || c.launch.state === 'reading') return <div className={x.empty}>Reading the launch transactions from Solana…</div>;
+  if (c.launch.state === 'unavailable') return <div className={x.empty}>{c.launch.reason}</div>;
+  const L = c.launch.launch;
+  const b = c.bundle;
+  return (
+    <div className={x.kv}>
+      <span>created</span><span>{new Date(L.t0).toLocaleString([], { hour12: false })}</span>
+      <span>creator</span><span><a className={x.wallet} href={solscan(L.creator)} target="_blank" rel="noreferrer">{short(L.creator)}</a> bought {L.creatorBoughtPct.toFixed(2)}%, holds {c.dev ? `${c.dev.pct.toFixed(2)}%` : '–'}</span>
+      <span>first {L.windowS} s</span><span>{L.txs} transactions, {L.wallets.length} other wallets bought {b ? `${b.boughtPct.toFixed(1)}%` : '–'}</span>
+      {b && (<><span>those wallets</span><span>hold {b.holdPct.toFixed(1)}% now · {b.soldOut} of {b.wallets} sold out{b.sellers5m ? ` · ${b.sellers5m} let go in 5 min` : ''}</span></>)}
     </div>
   );
 }

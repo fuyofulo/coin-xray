@@ -20,7 +20,8 @@ export function computeXray(inp: XrayInput): Xray {
   const S = inp.supply > 0 ? inp.supply : 1;
   const pp = (tokens: number) => (tokens / S) * 100;
   const full = inp.historyComplete ?? true;
-  const LBN = full ? inp.launchBuyers ?? DEFAULTS.launchBuyers : 0; // launch buyers need trades since launch
+  const fromChain = inp.launchWallets != null;
+  const LBN = fromChain ? 0 : full ? inp.launchBuyers ?? DEFAULTS.launchBuyers : 0; // first buyers by trade need trades since launch
   const RPT = inp.repeatTrades ?? DEFAULTS.repeatTrades;
   const FEED = inp.feedSize ?? DEFAULTS.feedSize;
   const notes: string[] = [];
@@ -34,12 +35,13 @@ export function computeXray(inp: XrayInput): Xray {
     for (const h of inp.holders) if (Math.abs(h.amount - inp.poolTokens) / inp.poolTokens < 0.005) pool.add(h.address);
   }
   const holders = inp.holders.filter((h) => !pool.has(h.address)).sort((a, b) => b.amount - a.amount);
-  const realBal = new Map(holders.map((h) => [h.address, h.amount]));
+  const realBal = new Map<string, number>([...Object.entries(inp.balances ?? {}), ...holders.map((h) => [h.address, h.amount] as [string, number])]);
   const topRank = new Map(holders.map((h, i) => [h.address, i + 1]));
   const top10 = new Set(holders.slice(0, DEFAULTS.topN).map((h) => h.address));
   const dev = inp.dev;
 
   const launchIdx = new Map<string, number>();
+  for (const w of inp.launchWallets ?? []) if (w !== dev && !pool.has(w) && !launchIdx.has(w)) launchIdx.set(w, launchIdx.size + 1);
   for (const t of trades) {
     if (launchIdx.size >= LBN) break;
     if (t.side === 'buy' && t.wallet !== dev && !pool.has(t.wallet) && !launchIdx.has(t.wallet)) {
@@ -209,8 +211,8 @@ export function computeXray(inp: XrayInput): Xray {
   let newBuyers = 0;
   for (const f of firstTrade.values()) if (f.side === 'buy' && f.t > now - 15 * MIN) newBuyers++;
   const tiles: Tiles = {
-    topSold5mPct: pp(topSold),
-    launchHoldPct: full ? nowPct.launch : null,
+    topSold5mPct: inp.chain?.top10.out5m ?? pp(topSold),
+    launchHoldPct: full || fromChain ? nowPct.launch : null,
     devHoldPct: dev ? nowPct.dev : null,
     repeatVol1hPct: h1Usd > 0 ? (repeatUsd / h1Usd) * 100 : null,
     newBuyers15m: full ? newBuyers : null,
@@ -244,7 +246,7 @@ export function computeXray(inp: XrayInput): Xray {
     d15m: pp(net15.get(h.address) ?? 0),
   }));
 
-  return { stats, minutes, marks, groups, flows15m, tiles, feed, topHolders, launchBuyerWallets: [...launchIdx.keys()], notes };
+  return { stats, minutes, marks, groups, flows15m, tiles, feed, topHolders, launchBuyerWallets: [...launchIdx.keys()], chain: inp.chain ?? null, notes };
 }
 
 // "TOP2·5·8" when every seller is a top holder, otherwise the tags joined.

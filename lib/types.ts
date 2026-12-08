@@ -37,6 +37,9 @@ export interface XrayInput {
   historyComplete?: boolean; // false when we only hold trades since we started watching (free key)
   devHoldPct?: number | null; // dev share from token info; wins over the trade-based estimate
   poolStats?: { vol1h: number | null; buys5m: number | null; sells5m: number | null }; // pool totals; win over our own counts
+  launchWallets?: string[]; // launch bundle read from the chain, largest first; wins over "first buyers by trade"
+  balances?: Record<string, number>; // owner → coin amount now, from our own chain read; wins over trade sums
+  chain?: ChainSignals | null; // holder signals from our own chain reads, passed through
 }
 
 export type GroupKey = 'pool' | 'launch' | 'top' | 'dev' | 'rest';
@@ -119,5 +122,61 @@ export interface Xray {
   feed: FeedRow[];
   topHolders: HolderRow[];
   launchBuyerWallets: string[];
+  chain: ChainSignals | null; // holder signals from our own Solana reads
   notes: string[]; // data caveats to show in the page footer
+}
+
+// ---- holder signals from our own Solana reads (lib/chain.ts → lib/holders.ts) ----
+
+// Token balances of the wallets we track, by owner, at one moment.
+export interface Snap {
+  t: number; // ms
+  bal: Record<string, number>; // owner → coin amount across the token accounts we read
+}
+
+export interface LaunchWallet {
+  owner: string;
+  accounts: string[]; // token accounts that received coins at launch
+  boughtPct: number; // share of supply received in the first seconds
+}
+
+// Who got the coin in its first seconds, read once from the chain.
+export interface Launch {
+  t0: number; // ms, the create transaction
+  creator: string; // fee payer of the create transaction
+  creatorAccounts: string[];
+  creatorBoughtPct: number;
+  curve: string | null; // bonding curve (holds the unsold supply, not a wallet)
+  windowS: number; // seconds after create counted as launch
+  wallets: LaunchWallet[]; // everyone else who got coins in that window, largest first
+  txs: number; // transactions read
+}
+
+export type LaunchState =
+  | { state: 'reading' }
+  | { state: 'ready'; launch: Launch }
+  | { state: 'unavailable'; reason: string };
+
+export interface WalletMove {
+  t: number; // ms, when we saw it
+  address: string;
+  tag: string; // DEV, BUNDLE, TOPn
+  deltaPct: number; // change in share of supply (negative = out)
+  nowPct: number;
+  how: 'sold' | 'sent' | 'bought' | 'received'; // sold/bought when its trades explain at least half of it
+  all: boolean; // wallet went to ~0
+}
+
+export interface Window2 { d5m: number | null; d15m: number | null } // null until we have watched that long
+
+export interface ChainSignals {
+  watchingMs: number; // since our first snapshot
+  lastSnapAgoMs: number;
+  top10: Window2 & { pct: number; out5m: number | null; sellers5m: number | null; out15m: number | null; sellers15m: number | null };
+  biggest: (Window2 & { address: string; tag: string | null; pct: number; dropIfSoldPct: number | null }) | null;
+  bundle: (Window2 & { wallets: number; boughtPct: number; holdPct: number; soldOut: number; sellers5m: number | null }) | null;
+  launch: LaunchState;
+  dev: (Window2 & { address: string; pct: number; boughtPct: number | null }) | null;
+  top: (Window2 & { rank: number; address: string; pct: number; tag: string | null })[];
+  moves: WalletMove[]; // newest first
 }

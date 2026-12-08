@@ -2,6 +2,8 @@
 // Trades and holder counts are kept in memory per coin, so each refresh adds to what we already saw.
 import { cg, cgConfig, cgOptional } from './coingecko';
 import { holdersFromRest, mergeTrades, tradeFromRest } from './normalize';
+import { chainView, type ChainView } from './chain';
+import { holderSignals } from './holders';
 import { computeXray } from './signals';
 import type { Holder, Trade, Xray } from './types';
 
@@ -84,6 +86,11 @@ export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {},
   if (holderCount != null && s.holderCounts.at(-1)?.count !== holderCount) s.holderCounts.push({ t: now, count: holderCount });
   s.holderCounts = s.holderCounts.filter((h) => h.t > now - 3 * 3600_000);
 
+  // Our own Solana reads (holders, launch bundle, dev) run alongside CoinGecko.
+  const pools = [...new Set([pool, ...((token?.data?.relationships?.top_pools?.data ?? []) as J[]).map((p) => String(p.id).replace(`${NET}_`, ''))].filter(Boolean) as string[])];
+  const dev: string | null = ia.developer_address ?? null;
+  const chainP: Promise<ChainView | null> = chainView(coin, { pools, dev }, now).catch(() => null);
+
   // Pool, candles, latest trades every refresh.
   const [poolBody, ohlcv, poolTrades, ohlcvH] = pool
     ? await Promise.all([
@@ -111,12 +118,25 @@ export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {},
     ? { data: null, gated: true }
     : await cgOptional<J>(`/onchain/networks/${NET}/tokens/${coin}/top_holders?holders=40`);
   if (th.gated) { gated.push('holders'); lock('holders', now); }
-  const holders: Holder[] = th.data ? holdersFromRest(th.data) : [];
+  let holders: Holder[] = th.data ? holdersFromRest(th.data) : [];
 
   const price = n(pa.base_token_price_usd) ?? n(ta.price_usd);
   const reserve = n(pa.reserve_in_usd);
   const balance = n(pa.base_token_balance);
   const poolTokens = balance ?? (reserve && price ? reserve / 2 / price : null);
+
+  // Holder signals from the chain. Its top holders stand in for CoinGecko's when the key can't reach them.
+  const cv = await chainP;
+  const lastSnap = cv?.snaps.at(-1) ?? null;
+  const chain = cv ? holderSignals({ now, supply, snaps: cv.snaps, exclude: cv.exclude, poolTokens, dev, launch: cv.launch, trades: s.trades }) : null;
+  if (!holders.length && lastSnap) {
+    holders = Object.entries(lastSnap.bal)
+      .filter(([, b]) => b > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 40)
+      .map(([address, amount]) => ({ address, amount, pct: (amount / supply) * 100 }));
+  }
+  const launch = cv?.launch.state === 'ready' ? cv.launch.launch : null;
 
   const ago15 = [...s.holderCounts].reverse().find((h) => h.t <= now - 15 * 60_000)?.count ?? null;
   const minuteRows = (ohlcv?.data?.attributes?.ohlcv_list ?? []) as number[][];
@@ -128,9 +148,9 @@ export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {},
   const xray = computeXray({
     now,
     supply,
-    dev: ia.developer_address ?? null,
+    dev: dev ?? launch?.creator ?? null,
     poolTokens,
-    poolAddresses: pool ? [pool] : [],
+    poolAddresses: cv ? cv.exclude : pool ? [pool] : [],
     holders,
     holderCount,
     holderCountAgo15m: ago15,
@@ -139,15 +159,20 @@ export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {},
     athPriceUsd,
     feedMinUsd: opts.feedMinUsd,
     historyComplete: !gated.includes('history'),
-    devHoldPct: n(ia.developer_holding_percentage),
+    devHoldPct: chain?.dev ? chain.dev.pct : n(ia.developer_holding_percentage),
     poolStats: {
       vol1h: n(pa.volume_usd?.h1),
       buys5m: n(pa.transactions?.m5?.buys),
       sells5m: n(pa.transactions?.m5?.sells),
     },
+    launchWallets: launch ? launch.wallets.map((w) => w.owner) : undefined,
+    balances: lastSnap?.bal,
+    chain,
   });
+  if (cv?.error) xray.notes.push(`Solana read failed on the last refresh (${cv.error}); holder changes resume on the next one.`);
+  if (cv?.launch.state === 'unavailable') xray.notes.push(`Launch bundle: ${cv.launch.reason}.`);
   if (gated.includes('history')) {
-    xray.notes.push('Free CoinGecko key: trades start when this page started watching, so launch buyers and new buyers need the full key, and "bag sold" only counts what we saw.');
+    xray.notes.push('Free CoinGecko key: trades start when this page started watching, so new buyers need the full key, and "bag sold" only counts what we saw.');
   }
 
   const meta: CoinMeta = {
@@ -155,7 +180,7 @@ export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {},
     name: ia.name ?? ta.name ?? '',
     symbol: ia.symbol ?? ta.symbol ?? '',
     image: ia.image?.small ?? ia.image_url ?? null,
-    dev: ia.developer_address ?? null,
+    dev: dev ?? launch?.creator ?? null,
     pool,
     dex: poolBody?.data?.relationships?.dex?.data?.id ?? null,
     poolCreatedAt: pa.pool_created_at ?? null,
