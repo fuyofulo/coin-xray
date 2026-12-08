@@ -147,6 +147,22 @@ export function indexerStatus(now = Date.now()): { at: number; live: number; dea
   }
 }
 
+// How much of the supply a group of watched wallets let go of, from their move events. Tokens that went from one
+// watched wallet to another in the same read (one wallet gathering from many) didn't leave: each outflow counts only
+// the part not matched by inflow to watched wallets at that moment.
+export interface MoveEv { t: number; owner: string; tag: string; delta_pct: number }
+export function letGo(es: MoveEv[], pick: (tag: string) => boolean): { pct: number; wallets: number } {
+  const kept = new Map<number, number>(); // read time → share of the outflow that really left
+  for (const t of new Set(es.map((e) => e.t))) {
+    const at = es.filter((e) => e.t === t);
+    const out = -at.filter((e) => e.delta_pct < 0).reduce((x, e) => x + e.delta_pct, 0);
+    const inn = at.filter((e) => e.delta_pct > 0).reduce((x, e) => x + e.delta_pct, 0);
+    kept.set(t, out > 0 ? Math.max(0, 1 - inn / out) : 0);
+  }
+  const sel = es.filter((e) => pick(e.tag) && e.delta_pct < 0 && kept.get(e.t)! > 0);
+  return { pct: Math.max(0, -sel.reduce((x, e) => x + e.delta_pct * kept.get(e.t)!, 0)), wallets: new Set(sel.map((e) => e.owner)).size };
+}
+
 // One line per coin for the bonded list: the most notable wallet move of the last 15 min, else what the launch
 // bundle still holds. "Let go" = sold or sent away; the coin page tells the two apart.
 export interface ListSignal {
@@ -162,7 +178,7 @@ export function listSignals(now = Date.now()): Record<string, ListSignal> {
   if (!db) return out;
   try {
     const coins = db.prepare('SELECT mint, state, launch FROM coins').all() as { mint: string; state: string; launch: string | null }[];
-    const ev = db.prepare('SELECT mint, owner, tag, delta_pct FROM events WHERE t > ?').all(now - 15 * 60_000) as { mint: string; owner: string; tag: string; delta_pct: number }[];
+    const ev = db.prepare('SELECT mint, t, owner, tag, delta_pct FROM events WHERE t > ?').all(now - 15 * 60_000) as { mint: string; t: number; owner: string; tag: string; delta_pct: number }[];
     const latest = db.prepare(`SELECT mint, owner, amount FROM (
         SELECT mint, owner, amount, ROW_NUMBER() OVER (PARTITION BY mint, owner ORDER BY t DESC) AS rn FROM balances
       ) WHERE rn = 1 AND amount >= 0`).all() as { mint: string; owner: string; amount: number }[];
@@ -174,10 +190,7 @@ export function listSignals(now = Date.now()): Record<string, ListSignal> {
     for (const c of coins) {
       if (c.state !== 'live') { out[c.mint] = { state: 'dead', text: null, tone: 'dim' }; continue; }
       const es = byMint.get(c.mint) ?? [];
-      const out15 = (pick: (tag: string) => boolean) => {
-        const sel = es.filter((e) => pick(e.tag) && e.delta_pct < 0);
-        return { pct: -sel.reduce((s, e) => s + e.delta_pct, 0), wallets: new Set(sel.map((e) => e.owner)).size };
-      };
+      const out15 = (pick: (tag: string) => boolean) => letGo(es, pick);
       const dev = out15((t) => t === 'DEV');
       const bun = out15((t) => t === 'BUNDLE');
       const top = out15((t) => t.startsWith('TOP'));

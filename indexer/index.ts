@@ -9,7 +9,8 @@
 //              hour old when first read), or that has had no trade for 2 h, stops being read; the daily prune
 //              deletes it and everything stored for it
 //
-// Run: npx tsx indexer/index.ts            (SOLANA_POLL_URL picks the node for balance reads)
+// Run: npx tsx indexer/index.ts            (SOLANA_POLL_URL: optional second node for balance reads; it must take
+//                                           100 accounts per call — publicnode's free tier takes only 10)
 //      npx tsx indexer/index.ts --prune-now
 import { unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,6 @@ import { getTx, openingPrice, parseGraduation, PUMP_AUTHORITY, rpc, rpcQueued, r
 import { getMeta, openStore, setMeta } from '../lib/store';
 import type { LaunchState } from '../lib/types';
 
-process.env.SOLANA_POLL_URL ??= 'https://solana-rpc.publicnode.com';
 
 const MIN = 60_000;
 const BACKFILL_H = parseFloat(process.env.INDEX_BACKFILL_H || '24');
@@ -318,11 +318,13 @@ function apply(c: Coin, amounts: Map<string, number | null>, owners: Map<string,
 
   // Owner balances.
   const sum = new Map<string, number>();
+  const firstRead = new Set<string>(); // wallets with an account read for the first time: a new baseline, not a move
   for (const a of c.accounts.values()) {
     if (!amounts.has(a.account)) continue;
     if (!a.owner && owners.has(a.account)) { a.owner = owners.get(a.account)!; saveAccount(c.mint, a); }
     if (!a.owner) { c.accounts.delete(a.account); db.prepare('DELETE FROM accounts WHERE account = ?').run(a.account); continue; } // closed before we knew whose
     const amt = (amounts.get(a.account) ?? 0) / 10 ** DECIMALS;
+    if (a.amount == null) firstRead.add(a.owner);
     a.amount = amt;
     sum.set(a.owner, (sum.get(a.owner) ?? 0) + amt);
   }
@@ -342,7 +344,7 @@ function apply(c: Coin, amounts: Map<string, number | null>, owners: Map<string,
     c.owners.set(o, amt);
     if (skip.has(o)) continue; // the pool: its coin side is pool_base on the coin row
     insBal.run(c.mint, o, t, amt);
-    if (prev != null && Math.abs(pp(amt - prev)) >= HOLDER_DEFAULTS.moveMinPct) insEv.run(c.mint, t, o, tag(o), pp(amt - prev), pp(amt));
+    if (prev != null && !firstRead.has(o) && Math.abs(pp(amt - prev)) >= HOLDER_DEFAULTS.moveMinPct) insEv.run(c.mint, t, o, tag(o), pp(amt - prev), pp(amt));
   }
   c.polledAt = t;
 
