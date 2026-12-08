@@ -93,7 +93,7 @@
 .home { max-width: 720px; margin: 0 auto; padding: 72px 16px; display: flex; flex-direction: column; gap: 18px; }
 .home h1 { font-family: var(--font-display), system-ui, sans-serif; font-size: 34px; color: var(--bright); margin: 0; letter-spacing: -.02em; text-wrap: balance; }
 .home p { color: var(--mute); font-size: 13px; margin: 0; max-width: 62ch; line-height: 1.6; }
-.home .paste { max-width: none; }
+.home .paste { max-width: none; flex: none; }
 .home .paste input { font-size: 14px; padding: 10px 12px; }
 .examples { display: flex; flex-direction: column; gap: 6px; }
 .examples a { color: var(--buy); }
