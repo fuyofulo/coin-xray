@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { BondedRow, BondKind } from '@/lib/bonded';
+import type { BondedRow as Row0, BondKind } from '@/lib/bonded';
+import type { ListSignal } from '@/lib/store';
+
+type BondedRow = Row0 & { wallets: ListSignal | null };
 import x from './x.module.css';
 
 const POLL_MS = 10_000;
@@ -133,6 +136,7 @@ export function BondedList() {
           <span className={x.num}>vol 1h</span>
           <span className={x.num}>b/s 1h</span>
           <span className={x.num}>5m</span>
+          <span title="From our indexer: launch-bundle wallets, the dev and the top 20 holders, read every 15-60 s since the coin bonded. Let go = sold or sent away.">wallets</span>
         </div>
         {rows.map((r) => {
           const since = sinceBond(r);
@@ -153,6 +157,9 @@ export function BondedList() {
                 {r.buys1h == null ? '–' : <><span style={{ color: 'var(--buy)' }}>{r.buys1h}</span>/<span style={{ color: 'var(--sell)' }}>{r.sells1h}</span></>}
               </span>
               <span className={x.num} style={{ color: pctCol(r.chg5m) }}>{pctTxt(r.chg5m)}</span>
+              <span className={x.wallets} style={{ color: r.wallets?.tone === 'sell' ? 'var(--sell)' : 'var(--mute)' }}>
+                {r.wallets?.state === 'dead' ? 'not followed' : r.wallets?.text ?? (r.wallets ? 'reading launch…' : '–')}
+              </span>
             </a>
           );
         })}

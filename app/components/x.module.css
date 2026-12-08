@@ -107,7 +107,7 @@
 .intro .paste { flex: 1 1 320px; max-width: 460px; }
 .intro .paste input { font-size: 13px; padding: 9px 12px; }
 .bondStatus { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 12px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 10.5px; }
-.bondRow { grid-template-columns: minmax(150px, 1fr) 62px 64px 70px 56px 64px 64px 72px 50px; min-width: 720px; height: 32px; color: var(--text); }
+.bondRow { grid-template-columns: minmax(150px, 1fr) 62px 64px 70px 56px 64px 64px 72px 50px minmax(170px, 1.1fr); min-width: 900px; height: 32px; color: var(--text); }
 a.bondRow:hover { background: var(--line2); }
 .coin { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .coin img, .coin i { width: 18px; height: 18px; border-radius: 50%; flex: none; background: var(--line2); }
@@ -117,3 +117,4 @@ a.bondRow:hover { background: var(--line2); }
 .moveRow { grid-template-columns: 60px minmax(80px, 1fr) 62px 72px 62px 56px; min-width: 430px; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; padding: 10px 12px; font-size: 12px; }
 .kv > span:nth-child(odd) { color: var(--mute); }
+.wallets { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

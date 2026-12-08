@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { rpc, type SigInfo } from './solana';
+import { indexedView } from './store';
 import type { Launch, LaunchState, LaunchWallet, Snap } from './types';
 
 const SNAP_EVERY_MS = 10_000;
@@ -44,10 +45,15 @@ export interface ChainView {
   launch: LaunchState;
   exclude: string[]; // owners that are pools or the bonding curve
   error: string | null;
+  source: 'indexer' | 'page'; // indexer: history since the coin bonded; page: since someone opened it
+  poolTokens: number | null; // coin side of the pool, when the indexer read it
 }
 
 // Read what is due for this coin and return everything we hold. Waits at most `waitMs` for a fresh snapshot.
 export async function chainView(mint: string, o: { pools: string[]; dev: string | null; waitMs?: number }, now = Date.now()): Promise<ChainView> {
+  // The indexer already follows most fresh graduates: use its history (from the moment the coin bonded) when it has it.
+  const ix = indexedView(mint, now);
+  if (ix) return { snaps: ix.snaps, launch: ix.launch, exclude: [...new Set([...o.pools, ...ix.exclude])], error: null, source: 'indexer', poolTokens: ix.poolTokens };
   const c = coinState(mint);
   if (!c.launchStarted) {
     c.launchStarted = true;
@@ -64,7 +70,7 @@ export async function chainView(mint: string, o: { pools: string[]; dev: string 
   }
   if (c.busy) await Promise.race([c.busy, new Promise((r) => setTimeout(r, o.waitMs ?? (last ? 2500 : 8000)))]);
   const launch = c.launch.state === 'ready' ? c.launch.launch : null;
-  return { snaps: c.snaps, launch: c.launch, exclude: [...o.pools, ...(launch?.curve ? [launch.curve] : [])], error: c.error };
+  return { snaps: c.snaps, launch: c.launch, exclude: [...o.pools, ...(launch?.curve ? [launch.curve] : [])], error: c.error, source: 'page', poolTokens: null };
 }
 
 function track(c: CoinChain, l: Launch, now: number) {

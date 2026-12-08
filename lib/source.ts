@@ -128,7 +128,7 @@ export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {},
   // Holder signals from the chain. Its top holders stand in for CoinGecko's when the key can't reach them.
   const cv = await chainP;
   const lastSnap = cv?.snaps.at(-1) ?? null;
-  const chain = cv ? holderSignals({ now, supply, snaps: cv.snaps, exclude: cv.exclude, poolTokens, dev, launch: cv.launch, trades: s.trades }) : null;
+  const chain = cv ? holderSignals({ now, supply, snaps: cv.snaps, exclude: cv.exclude, poolTokens: poolTokens ?? cv.poolTokens, dev, launch: cv.launch, trades: s.trades }) : null;
   if (!holders.length && lastSnap) {
     holders = Object.entries(lastSnap.bal)
       .filter(([, b]) => b > 0)

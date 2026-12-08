@@ -86,57 +86,84 @@ export function openingPrice(g: Graduation, quoteDecimals: number, baseDecimals 
 }
 
 // --- paced JSON-RPC ---
-// One call at a time with a gap. Lanes: 0 = a coin page someone has open, 1 = its one-time launch read, 2 = bonded backfill.
-const lanes: (() => Promise<void>)[][] = [[], [], []];
-let pumping = false;
-let last = 0;
-export const rpcUsage = { day: '', calls: 0, limited: 0 };
+// One call at a time per node, with a gap. Lanes (lower goes first): 0 = a coin page someone has open (or the
+// indexer's discovery head), 1 = a one-time launch read, 2 = default (top-holder refresh, bonded list), 3 = backfill.
+// A second node (SOLANA_POLL_URL) can take plain account reads (getMultipleAccounts) so the main node keeps its budget
+// for signatures and transactions; if the second node fails, the call goes to the main node.
+export type Lane = 0 | 1 | 2 | 3;
+interface RpcNode { url: () => string; gap: () => number; lanes: (() => Promise<void>)[][]; pumping: boolean; last: number }
+const mkNode = (url: () => string, gap: () => number): RpcNode => ({ url, gap, lanes: [[], [], [], []], pumping: false, last: 0 });
+const MAIN = mkNode(RPC_URL, GAP_MS);
+const POLL = mkNode(() => process.env.SOLANA_POLL_URL || '', () => parseInt(process.env.SOLANA_POLL_GAP_MS || '250', 10));
+export const rpcUsage = { day: '', calls: 0, limited: 0, bytes: 0, pollCalls: 0, pollFailed: 0 };
 
-async function pump() {
-  if (pumping) return;
-  pumping = true;
+async function pump(n: RpcNode) {
+  if (n.pumping) return;
+  n.pumping = true;
+  const next = () => n.lanes[0].shift() ?? n.lanes[1].shift() ?? n.lanes[2].shift() ?? n.lanes[3].shift();
   try {
-    for (let job = lanes[0].shift() ?? lanes[1].shift() ?? lanes[2].shift(); job; job = lanes[0].shift() ?? lanes[1].shift() ?? lanes[2].shift()) await job();
+    for (let job = next(); job; job = next()) await job();
   } finally {
-    pumping = false;
+    n.pumping = false;
   }
 }
 
-export function rpc<T>(method: string, params: unknown[], opts: { lane?: 0 | 1 | 2 } = {}): Promise<T> {
-  const run = async (): Promise<T> => {
-    for (let attempt = 0; ; attempt++) {
-      const wait = last + GAP_MS() - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      last = Date.now();
-      const day = new Date().toISOString().slice(0, 10);
-      if (rpcUsage.day !== day) Object.assign(rpcUsage, { day, calls: 0, limited: 0 });
-      rpcUsage.calls++;
-      const res = await fetch(RPC_URL(), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-        cache: 'no-store',
-      });
-      const j = (await res.json().catch(() => null)) as { result?: T; error?: { code: number; message: string } } | null;
-      const limited = res.status === 429 || j?.error?.code === 429;
-      if (limited && attempt < 4) {
-        rpcUsage.limited++;
-        await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
-        continue;
-      }
-      if (!res.ok || !j || j.error) throw new Error(`${method}: ${j?.error?.message ?? res.status}`);
-      return j.result as T;
+async function call<T>(n: RpcNode, method: string, params: unknown[]): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = n.last + n.gap() - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    n.last = Date.now();
+    const day = new Date().toISOString().slice(0, 10);
+    if (rpcUsage.day !== day) Object.assign(rpcUsage, { day, calls: 0, limited: 0, bytes: 0, pollCalls: 0, pollFailed: 0 });
+    rpcUsage.calls++;
+    if (n === POLL) rpcUsage.pollCalls++;
+    const res = await fetch(n.url(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await res.text().catch(() => '');
+    rpcUsage.bytes += text.length; // body size before gzip: an upper bound on the internet used
+    let j: { result?: T; error?: { code: number; message: string } } | null = null;
+    try { j = JSON.parse(text); } catch { /* not JSON */ }
+    const limited = res.status === 429 || j?.error?.code === 429 || j?.error?.code === -32005;
+    if (limited && attempt < 4) {
+      rpcUsage.limited++;
+      await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
+      continue;
     }
-  };
+    if (!res.ok || !j || j.error) throw new Error(`${method}: ${j?.error?.message ?? res.status}`);
+    return j.result as T;
+  }
+}
+
+function enqueue<T>(n: RpcNode, lane: Lane, run: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    lanes[opts.lane ?? 2].push(() => run().then(resolve, reject));
-    void pump();
+    n.lanes[lane].push(() => run().then(resolve, reject));
+    void pump(n);
   });
 }
 
+export function rpc<T>(method: string, params: unknown[], opts: { lane?: Lane } = {}): Promise<T> {
+  const lane = opts.lane ?? 2;
+  if (method === 'getMultipleAccounts' && POLL.url()) {
+    return enqueue(POLL, lane, () => call<T>(POLL, method, params)).catch(() => {
+      rpcUsage.pollFailed++;
+      return enqueue(MAIN, lane, () => call<T>(MAIN, method, params));
+    });
+  }
+  return enqueue(MAIN, lane, () => call<T>(MAIN, method, params));
+}
+
+// Calls waiting per lane on the main node: lets a caller hold back low-priority work.
+export const rpcQueued = () => MAIN.lanes.map((l) => l.length);
+
 export interface SigInfo { signature: string; blockTime: number | null; err: unknown }
 
-export const signaturesFor = (address: string, opts: { before?: string; until?: string; limit?: number }) =>
-  rpc<SigInfo[]>('getSignaturesForAddress', [address, { limit: 100, ...opts }]);
+export const signaturesFor = (address: string, opts: { before?: string; until?: string; limit?: number }, lane: Lane = 2) =>
+  rpc<SigInfo[]>('getSignaturesForAddress', [address, { limit: 100, ...opts }], { lane });
 
-export const getTx = (sig: string) => rpc<Tx | null>('getTransaction', [sig, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1 }]);
+export const getTx = (sig: string, lane: Lane = 2) =>
+  rpc<Tx | null>('getTransaction', [sig, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1 }], { lane });
