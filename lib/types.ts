@@ -32,6 +32,7 @@ export interface XrayInput {
   launchBuyers?: number; // how many first buyers count as "launch buyers" (default 50)
   repeatTrades?: number; // trades in one hour that make a wallet "repeat" (default 10)
   feedSize?: number; // rows in the trades feed (default 40)
+  feedMinUsd?: number; // smallest trade shown in the feed (default 0)
   athPriceUsd?: number | null; // highest price since the pool opened (candle highs); wins when higher than what trades show
   historyComplete?: boolean; // false when we only hold trades since we started watching (free key)
   devHoldPct?: number | null; // dev share from token info; wins over the trade-based estimate

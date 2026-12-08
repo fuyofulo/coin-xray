@@ -1,67 +1,23 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import { PasteBox } from './components/PasteBox';
+import x from './components/x.module.css';
 
 export default function Home() {
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+    <div className={x.page}>
+      <header className={x.bar}>
+        <span className={x.logo}>X-RAY<i>_</i></span>
+      </header>
+      <main className={x.home}>
+        <h1>See what the wallets inside a coin are doing.</h1>
+        <p>
+          Paste any pump.fun coin. Coin X-ray shows who holds the supply and how that is shifting, big-holder and dev sales on the chart,
+          repeat-wallet volume, and every trade tagged by who made it. Live, from CoinGecko on-chain data. It shows what wallets did; it
+          doesn&apos;t predict.
+        </p>
+        <PasteBox big />
+        <div className={x.examples}>
+          <span className={x.k}>example</span>
+          <a href="/c/wjtfbqJa2fGybxjmL7gqft2fW8S7mBRnx6aXDNTpump">$SATINU · Satoshi Inu</a>
         </div>
       </main>
     </div>

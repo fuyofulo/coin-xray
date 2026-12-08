@@ -62,7 +62,7 @@ const lock = (k: string, now: number) => locked.set(k, now + 3600_000);
 
 const n = (v: unknown) => { const x = parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : null; };
 
-export async function loadXray(coin: string, now = Date.now()): Promise<{ meta: CoinMeta; xray: Xray }> {
+export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {}, now = Date.now()): Promise<{ meta: CoinMeta; xray: Xray }> {
   const s = st(coin);
   const gated: string[] = [];
   const plan = cgConfig().plan;
@@ -137,6 +137,7 @@ export async function loadXray(coin: string, now = Date.now()): Promise<{ meta: 
     trades: s.trades,
     candles,
     athPriceUsd,
+    feedMinUsd: opts.feedMinUsd,
     historyComplete: !gated.includes('history'),
     devHoldPct: n(ia.developer_holding_percentage),
     poolStats: {

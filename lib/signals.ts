@@ -219,8 +219,10 @@ export function computeXray(inp: XrayInput): Xray {
 
   // ---- trades feed ------------------------------------------------------
   const feed: FeedRow[] = [];
+  const minUsd = inp.feedMinUsd ?? 0;
   for (let i = trades.length - 1; i >= 0 && feed.length < FEED; i--) {
     const t = trades[i];
+    if (t.usd < minUsd) continue;
     const tags = tagsOf(t.wallet);
     const times = walletTimes.get(t.wallet) ?? [];
     const inHour = countBetween(times, t.t - 60 * MIN, t.t);
