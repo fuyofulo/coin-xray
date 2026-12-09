@@ -4,6 +4,9 @@
 // pump.fun's withdraw authority (39azUY…), so listing that account's signatures and reading each transaction finds them.
 // Public nodes allow ~40 getTransaction calls per 10 s per IP, so calls go out one at a time with a gap.
 
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+
 export const PUMP_AUTHORITY = '39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg';
 export const PUMPSWAP = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
 export const WSOL = 'So11111111111111111111111111111111111111112';
@@ -85,17 +88,58 @@ export function openingPrice(g: Graduation, quoteDecimals: number, baseDecimals 
   return b > 0 ? q / b : null;
 }
 
+// Second node (Alchemy). Off unless SOLANA_POLL_URL is set, or SOLANA_USE_ALCHEMY=1 and the key file exists
+// (ALCHEMY_KEY_FILE, default ~/code/copy-trading/secrets/alchemy.key: a bare key or the full https URL). Only the
+// indexer turns it on, so one process owns the daily budget.
+export function alchemyUrl(raw: string): string {
+  const t = raw.trim();
+  if (!t) return '';
+  return t.startsWith('https://') ? t : `https://solana-mainnet.g.alchemy.com/v2/${t}`;
+}
+let pollUrl: string | null = null;
+function pollUrlNow(): string {
+  if (pollUrl !== null) return pollUrl;
+  pollUrl = process.env.SOLANA_POLL_URL || '';
+  if (!pollUrl && process.env.SOLANA_USE_ALCHEMY === '1') {
+    const file = process.env.ALCHEMY_KEY_FILE || `${homedir()}/code/copy-trading/secrets/alchemy.key`;
+    try { pollUrl = alchemyUrl(readFileSync(file, 'utf8')); } catch { pollUrl = ''; }
+  }
+  return pollUrl;
+}
+
+// Alchemy's published compute units per call (docs: compute-unit-costs, Solana table). Free plan: 30M a month.
+// The daily cap (SOLANA_POLL_DAILY_CU, default 900k, about 28M a month) counts every attempt, 429s included, so the
+// real bill is at or under it. Once spent, the second node is skipped until the next UTC day.
+export const CU: Record<string, number> = {
+  getMultipleAccounts: 20, getTokenLargestAccounts: 20, getTransaction: 40, getSignaturesForAddress: 40,
+  getAccountInfo: 10, getTokenAccountsByOwner: 10,
+};
+export const cuOf = (method: string) => CU[method] ?? 40;
+const POLL_DAILY_CU = () => parseInt(process.env.SOLANA_POLL_DAILY_CU || '900000', 10);
+
 // --- paced JSON-RPC ---
 // One call at a time per node, with a gap. Lanes (lower goes first): 0 = a coin page someone has open (or the
 // indexer's discovery head), 1 = a one-time launch read, 2 = default (top-holder refresh, bonded list), 3 = backfill.
-// A second node (SOLANA_POLL_URL) can take plain account reads (getMultipleAccounts) so the main node keeps its budget
-// for signatures and transactions; if the second node fails, the call goes to the main node.
+// A second node takes every getMultipleAccounts (the balance reads) so the main node keeps its budget for signatures
+// and transactions, and takes one retry of any call the main node answers with 429 instead of waiting it out. If the
+// second node fails or its daily budget is spent, the call stays on the main node.
 export type Lane = 0 | 1 | 2 | 3;
 interface RpcNode { url: () => string; gap: () => number; lanes: (() => Promise<void>)[][]; pumping: boolean; last: number }
 const mkNode = (url: () => string, gap: () => number): RpcNode => ({ url, gap, lanes: [[], [], [], []], pumping: false, last: 0 });
 const MAIN = mkNode(RPC_URL, GAP_MS);
-const POLL = mkNode(() => process.env.SOLANA_POLL_URL || '', () => parseInt(process.env.SOLANA_POLL_GAP_MS || '250', 10));
-export const rpcUsage = { day: '', calls: 0, limited: 0, bytes: 0, pollCalls: 0, pollFailed: 0 };
+const POLL = mkNode(pollUrlNow, () => parseInt(process.env.SOLANA_POLL_GAP_MS || '250', 10));
+export const rpcUsage = { day: '', calls: 0, limited: 0, bytes: 0, pollCalls: 0, pollFailed: 0, pollCU: 0, pollOverflow: 0 };
+const fresh = () => ({ calls: 0, limited: 0, bytes: 0, pollCalls: 0, pollFailed: 0, pollCU: 0, pollOverflow: 0 });
+function rollDay() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (rpcUsage.day !== day) Object.assign(rpcUsage, { day, ...fresh() });
+}
+// Can the second node take this call within today's budget?
+export function pollOk(method: string): boolean {
+  if (!POLL.url()) return false;
+  rollDay();
+  return rpcUsage.pollCU + cuOf(method) <= POLL_DAILY_CU();
+}
 
 async function pump(n: RpcNode) {
   if (n.pumping) return;
@@ -113,10 +157,12 @@ async function call<T>(n: RpcNode, method: string, params: unknown[]): Promise<T
     const wait = n.last + n.gap() - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     n.last = Date.now();
-    const day = new Date().toISOString().slice(0, 10);
-    if (rpcUsage.day !== day) Object.assign(rpcUsage, { day, calls: 0, limited: 0, bytes: 0, pollCalls: 0, pollFailed: 0 });
+    rollDay();
     rpcUsage.calls++;
-    if (n === POLL) rpcUsage.pollCalls++;
+    if (n === POLL) {
+      rpcUsage.pollCalls++;
+      rpcUsage.pollCU += cuOf(method);
+    }
     const res = await fetch(n.url(), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -129,8 +175,16 @@ async function call<T>(n: RpcNode, method: string, params: unknown[]): Promise<T
     let j: { result?: T; error?: { code: number; message: string } } | null = null;
     try { j = JSON.parse(text); } catch { /* not JSON */ }
     const limited = res.status === 429 || j?.error?.code === 429 || j?.error?.code === -32005;
+    if (limited) rpcUsage.limited++;
+    if (limited && n === MAIN && pollOk(method)) {
+      rpcUsage.pollOverflow++;
+      try {
+        return await enqueue(POLL, 0, () => call<T>(POLL, method, params));
+      } catch {
+        rpcUsage.pollFailed++; // fall through to waiting it out on the main node
+      }
+    }
     if (limited && attempt < 4) {
-      rpcUsage.limited++;
       await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
       continue;
     }
@@ -148,7 +202,7 @@ function enqueue<T>(n: RpcNode, lane: Lane, run: () => Promise<T>): Promise<T> {
 
 export function rpc<T>(method: string, params: unknown[], opts: { lane?: Lane } = {}): Promise<T> {
   const lane = opts.lane ?? 2;
-  if (method === 'getMultipleAccounts' && POLL.url()) {
+  if (method === 'getMultipleAccounts' && pollOk(method)) {
     return enqueue(POLL, lane, () => call<T>(POLL, method, params)).catch(() => {
       rpcUsage.pollFailed++;
       return enqueue(MAIN, lane, () => call<T>(MAIN, method, params));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { base58Decode, openingPrice, parseGraduation, PUMPSWAP } from './solana';
+import { alchemyUrl, base58Decode, cuOf, openingPrice, parseGraduation, PUMPSWAP } from './solana';
 
 const fixture = (f: string) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8'));
 
@@ -45,5 +45,18 @@ describe('parseGraduation', () => {
   it('ignores failed transactions', () => {
     const tx = fixture('grad_tx.json');
     expect(parseGraduation({ ...tx, meta: { ...tx.meta, err: { InstructionError: [0, 'x'] } } })).toBeNull();
+  });
+});
+
+describe('alchemyUrl', () => {
+  it('keeps a full URL and builds one from a bare key', () => {
+    expect(alchemyUrl('https://solana-mainnet.g.alchemy.com/v2/abc\n')).toBe('https://solana-mainnet.g.alchemy.com/v2/abc');
+    expect(alchemyUrl(' abc ')).toBe('https://solana-mainnet.g.alchemy.com/v2/abc');
+    expect(alchemyUrl('  ')).toBe('');
+  });
+  it('prices calls in compute units, unknown methods at the top rate', () => {
+    expect(cuOf('getMultipleAccounts')).toBe(20);
+    expect(cuOf('getTransaction')).toBe(40);
+    expect(cuOf('somethingNew')).toBe(40);
   });
 });

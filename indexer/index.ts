@@ -398,7 +398,7 @@ function status() {
   const ev = (db.prepare('SELECT COUNT(*) n FROM events WHERE t > ?').get(Date.now() - 3600_000) as { n: number }).n;
   const st = { at: Date.now(), live, dead, accounts: accts, launchPending: noLaunch, events1h: ev, ...rpcUsage, queued: rpcQueued() };
   setMeta(db, 'status', JSON.stringify(st));
-  log(`live ${live} (${accts} accounts, ${noLaunch} launch reads pending), dead ${dead}, events/1h ${ev}, calls ${rpcUsage.calls} (${rpcUsage.pollCalls} on poll node, ${rpcUsage.pollFailed} fell back), 429s ${rpcUsage.limited}, ${(rpcUsage.bytes / 1e6).toFixed(1)} MB today, queue ${rpcQueued().join('/')}`);
+  log(`live ${live} (${accts} accounts, ${noLaunch} launch reads pending), dead ${dead}, events/1h ${ev}, calls ${rpcUsage.calls} (${rpcUsage.pollCalls} on Alchemy, ${(rpcUsage.pollCU / 1000).toFixed(0)}k CU, ${rpcUsage.pollOverflow} 429s moved there, ${rpcUsage.pollFailed} fell back), 429s ${rpcUsage.limited}, ${(rpcUsage.bytes / 1e6).toFixed(1)} MB today, queue ${rpcQueued().join('/')}`);
 }
 
 // ---- main -------------------------------------------------------------------------------------------
