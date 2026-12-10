@@ -136,10 +136,10 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
       <section className={x.strip}>
         <div className={x.cell}>
           <div className={x.name}>
-            {meta.image && <img src={meta.image} alt="" />}${meta.symbol} <small>{meta.name}</small>
+            {meta.image && <img src={meta.image} alt="" width={22} height={22} />}${meta.symbol} <small>{meta.name}</small>
           </div>
           <div className={x.sub}>
-            <a href={`https://www.geckoterminal.com/solana/pools/${meta.pool}`} target="_blank" rel="noreferrer">{where}</a>
+            {meta.example ? where : <a href={`https://www.geckoterminal.com/solana/pools/${meta.pool}`} target="_blank" rel="noreferrer">{where}</a>}
           </div>
         </div>
         {stats.map((st) => (
@@ -254,6 +254,9 @@ function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[
       grid: { vertLines: { visible: false }, horzLines: { color: '#141a22' } },
       rightPriceScale: { borderColor: '#19202a', scaleMargins: { top: 0.1, bottom: 0.06 } },
       timeScale: { borderColor: '#19202a', timeVisible: true, secondsVisible: false, rightOffset: 3, barSpacing: 7 },
+      // the wheel and vertical swipes scroll the page, not the chart; drag pans, pinch zooms
+      handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: '#566170', labelBackgroundColor: '#222b37' }, horzLine: { color: '#566170', labelBackgroundColor: '#222b37' } },
       localization: { priceFormatter: (v: number) => usd(v) },
     });
@@ -500,7 +503,7 @@ function Moves({ c }: { c: ChainSignals | null }) {
         <div key={`${m.address}-${m.t}`} className={`${x.tr} ${x.moveRow}`}>
           <span style={{ color: 'var(--dim)' }}>{hhmmss(m.t)}</span>
           <a className={x.wallet} href={solscan(m.address)} target="_blank" rel="noreferrer">{short(m.address)}</a>
-          <span>{m.tag && <span className={x.tag} style={tagStyle(m.tag)}>{m.tag}</span>}</span>
+          <span>{m.tag && m.tag !== 'WALLET' && <span className={x.tag} style={tagStyle(m.tag)}>{m.tag}</span>}</span>
           <span style={{ color: m.deltaPct < 0 ? 'var(--sell)' : 'var(--buy)' }}>{HOW[m.how] ?? m.how}{m.all ? ' all' : ''}</span>
           <span className={x.num} style={{ color: dcol(m.deltaPct) }}>{sgn(m.deltaPct, 2)}%</span>
           <span className={x.num} style={{ color: 'var(--bright)' }}>{m.nowPct.toFixed(2)}%</span>

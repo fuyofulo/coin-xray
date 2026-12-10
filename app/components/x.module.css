@@ -119,3 +119,19 @@ a.bondRow:hover { background: var(--line2); }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; padding: 10px 12px; font-size: 12px; }
 .kv > span:nth-child(odd) { color: var(--mute); }
 .wallets { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+
+/* phone: coin strip as a 3-column grid (mcap and holders take two columns), tables fit without sideways scroll */
+@media (max-width: 640px) {
+  .strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .strip > .cell { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .strip > .cell:nth-child(1) { grid-column: 1 / -1; border-right: 0; }
+  .strip > .cell:nth-child(2), .strip > .cell:nth-child(7) { grid-column: span 2; }
+  .strip > .cell:nth-child(3), .strip > .cell:nth-child(6), .strip > .cell:nth-child(8) { border-right: 0; }
+  .strip > .cell:nth-child(7), .strip > .cell:nth-child(8) { border-bottom: 0; }
+  .grid { padding: 8px; gap: 8px; }
+  .tr { gap: 6px; padding: 0 8px; font-size: 11px; }
+  .feedRow { grid-template-columns: 54px 10px 46px 54px 38px minmax(56px, 1fr) 34px; min-width: 0; }
+  .moveRow { grid-template-columns: 54px minmax(56px, 1fr) 50px 58px 48px 42px; min-width: 0; }
+  .holdRow { grid-template-columns: 18px minmax(64px, 1fr) 50px 42px 42px 48px; min-width: 0; }
+  .chainRow { grid-template-columns: 18px minmax(64px, 1fr) 54px 42px 44px 44px; min-width: 0; }
+}
