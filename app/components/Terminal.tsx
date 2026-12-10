@@ -234,6 +234,8 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
 
 // ---- chart: TradingView Lightweight Charts, fed with our own minutes --------
 // Lightweight Charts draws in UTC; shifting each time by the local offset makes its axis read local time.
+// sales this big get their label on the chart; smaller ones show the arrow alone (the feed has the detail)
+const MARK_TEXT_PCT = 1.5;
 const localSec = (t: number) => Math.floor((t - new Date(t).getTimezoneOffset() * 60e3) / 1000) as UTCTimestamp;
 
 function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[]; since: number | null; ath: number | null }) {
@@ -244,9 +246,13 @@ function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[
     if (!box.current) return;
     const chart = createChart(box.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#6b7686', fontFamily: getComputedStyle(box.current).fontFamily || 'ui-monospace, monospace', fontSize: 11, attributionLogo: true },
+      layout: {
+        background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#6b7686',
+        fontFamily: getComputedStyle(box.current).fontFamily || 'ui-monospace, monospace', fontSize: 11, attributionLogo: true,
+        panes: { separatorColor: '#19202a', separatorHoverColor: '#222b37', enableResize: false },
+      },
       grid: { vertLines: { visible: false }, horzLines: { color: '#141a22' } },
-      rightPriceScale: { borderColor: '#19202a', scaleMargins: { top: 0.08, bottom: 0.26 } },
+      rightPriceScale: { borderColor: '#19202a', scaleMargins: { top: 0.1, bottom: 0.06 } },
       timeScale: { borderColor: '#19202a', timeVisible: true, secondsVisible: false, rightOffset: 3, barSpacing: 7 },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: '#566170', labelBackgroundColor: '#222b37' }, horzLine: { color: '#566170', labelBackgroundColor: '#222b37' } },
       localization: { priceFormatter: (v: number) => usd(v) },
@@ -255,8 +261,11 @@ function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[
       upColor: '#3da5ff', downColor: '#ff6b4a', borderVisible: false, wickUpColor: '#3da5ff', wickDownColor: '#ff6b4a',
       priceFormat: { type: 'custom', formatter: (v: number) => usd(v), minMove: 1 },
     });
-    const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'custom', formatter: (v: number) => usd(v) }, lastValueVisible: false, priceLineVisible: false });
-    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    // volume in its own pane under the candles, with its own scale
+    const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: 'custom', formatter: (v: number) => usd(v) }, lastValueVisible: false, priceLineVisible: false }, 1);
+    vol.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0 } });
+    chart.panes()[0].setStretchFactor(0.78);
+    chart.panes()[1].setStretchFactor(0.22);
     api.current = { chart, candles, vol, markers: createSeriesMarkers(candles, []), ath: null, fitted: false };
     return () => { chart.remove(); api.current = null; };
   }, []);
@@ -273,7 +282,7 @@ function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[
     const first = minutes[0].t, last = minutes[minutes.length - 1].t;
     const mk: SeriesMarker<Time>[] = marks
       .filter((m) => m.t >= first && m.t <= last)
-      .map((m) => ({ time: localSec(m.t), position: 'aboveBar', shape: 'arrowDown', color: '#f2b33d', text: m.label }));
+      .map((m) => ({ time: localSec(m.t), position: 'aboveBar', shape: 'arrowDown', color: '#f2b33d', text: m.pct >= MARK_TEXT_PCT ? m.label : '' }));
     if (since != null && since > first && since <= last) {
       mk.push({ time: localSec(Math.floor(since / 60e3) * 60e3), position: 'belowBar', shape: 'arrowUp', color: '#566170', text: 'trades seen from here' });
     }
