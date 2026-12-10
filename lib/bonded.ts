@@ -7,7 +7,7 @@
 // instance; a shared store replaces the file when we deploy.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { cg } from './coingecko';
+import { cg, cgUsage } from './coingecko';
 import { getTx, openingPrice, parseGraduation, PUMP_AUTHORITY, signaturesFor, USDC, WSOL, type Graduation, type SigInfo } from './solana';
 
 const HOURS = () => parseFloat(process.env.BONDED_HOURS || '24');
@@ -204,14 +204,28 @@ export function liveFromPool(p: CgPool, tokens: Map<string, CgToken>, at: number
   };
 }
 
+// The list gets its own share of the daily CoinGecko cap, so a home tab left open all day can't starve the coin
+// pages: at most LIST_CALLS_PER_HOUR (default 60) and never past the cap minus COIN_PAGE_RESERVE (default 1,000).
+const listCalls: number[] = [];
+function listBudget(now: number) {
+  while (listCalls.length && listCalls[0] < now - 3600_000) listCalls.shift();
+  const perHour = parseInt(process.env.LIST_CALLS_PER_HOUR || '60', 10);
+  const u = cgUsage();
+  const reserve = parseInt(process.env.COIN_PAGE_RESERVE || '1000', 10);
+  return Math.max(0, Math.min(perHour - listCalls.length, u.cap - reserve - u.calls));
+}
+
 let refreshing: Promise<void> | null = null;
 export function refreshLive(maxCalls: number): Promise<void> {
   if (refreshing) return refreshing;
   refreshing = (async () => {
     const s = load();
     const now = Date.now();
+    maxCalls = Math.min(maxCalls, listBudget(now));
     try {
-      if (!s.sol || now - s.sol.at > 5 * 60_000) {
+      if (maxCalls > 0 && (!s.sol || now - s.sol.at > 5 * 60_000)) {
+        listCalls.push(now);
+        maxCalls--;
         const j = await cg<{ solana?: { usd?: number } }>('/simple/price?ids=solana&vs_currencies=usd');
         if (j.solana?.usd) s.sol = { usd: j.solana.usd, at: now };
       }
@@ -221,6 +235,7 @@ export function refreshLive(maxCalls: number): Promise<void> {
       });
       for (let i = 0; i < maxCalls && i * 30 < stale.length; i++) {
         const batch = stale.slice(i * 30, i * 30 + 30);
+        listCalls.push(now);
         const j = await cg<{ data?: CgPool[]; included?: CgToken[] }>(
           `/onchain/networks/solana/pools/multi/${batch.map((g) => g.pool).join(',')}?include=base_token`,
         );
