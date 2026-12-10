@@ -304,7 +304,7 @@ function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[
 }
 
 // ---- supply map ----------------------------------------------------------------
-function SupplyMap({ d }: { d: Resp }) {
+export function SupplyMap({ d }: { d: Resp }) {
   const { xray, meta } = d;
   const order: GroupKey[] = ['pool', 'launch', 'top', 'dev', 'rest'];
   const groups = order.map((k) => xray.groups.find((g) => g.key === k) ?? { key: k, pct: 0, d5m: 0, d15m: 0 });
