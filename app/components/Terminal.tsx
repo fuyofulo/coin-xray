@@ -100,7 +100,9 @@ export function Terminal({ coin }: { coin: string }) {
         <a href="/" className={x.logo}>X-RAY<i>_</i></a>
         <PasteBox initial={coin} />
         <div className={x.badges}>
-          {data && <span className={`${x.tag} ${x.plan}`}>{data.meta.plan === 'demo' ? 'FREE KEY' : 'ANALYST KEY'}</span>}
+          {data && (data.meta.example
+            ? <span className={`${x.tag} ${x.example}`}>EXAMPLE DATA</span>
+            : <span className={`${x.tag} ${x.plan}`}>{data.meta.plan === 'demo' ? 'FREE KEY' : 'ANALYST KEY'}</span>)}
           <span className={`${x.tag} ${fresh ? x.live : x.stale}`}>{fresh ? '● LIVE' : '○ CONNECTING'}</span>
         </div>
       </header>

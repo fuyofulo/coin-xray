@@ -25,6 +25,7 @@ export interface CoinMeta {
   plan: 'demo' | 'pro';
   gated: string[]; // features locked on this key
   historyFrom: number | null; // earliest trade we hold (ms)
+  example?: boolean; // the made-up coin at /c/demo
 }
 
 interface CoinState {

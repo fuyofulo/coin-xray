@@ -10,6 +10,7 @@
 .badges { display: flex; gap: 6px; margin-left: auto; align-items: center; }
 .tag { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 2px; letter-spacing: .04em; justify-self: start; white-space: nowrap; }
 .live { background: #0e2a20; color: var(--live); }
+.example { background: #2a2108; color: var(--mark); }
 .stale { background: #2e2310; color: var(--mark); }
 .plan { background: #1a1f27; color: var(--wallet); }
 
