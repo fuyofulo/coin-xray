@@ -16,18 +16,18 @@ const UP = '#3da5ff';
 const DOWN = '#ff6b4a';
 const W = 496; // drawing width inside a ~520 px panel
 
-type Wal = { rank: number; address: string; pct: number; tag: string | null; d15m: number | null; g: GroupKey };
+export type Wal = { rank: number; address: string; pct: number; tag: string | null; d15m: number | null; g: GroupKey };
 
-const sgn = (v: number, dp = 1) => `${v > 0 ? '+' : ''}${v.toFixed(dp)}`;
-const dcol = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.05 ? 'var(--dim)' : v > 0 ? UP : DOWN);
-const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+export const sgn = (v: number, dp = 1) => `${v > 0 ? '+' : ''}${v.toFixed(dp)}`;
+export const dcol = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.05 ? 'var(--dim)' : v > 0 ? UP : DOWN);
+export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
-function groupsOf(x: Xray) {
+export function groupsOf(x: Xray) {
   return ORDER.map((k) => x.groups.find((g) => g.key === k) ?? { key: k, pct: 0, d5m: 0, d15m: 0 });
 }
 
 // wallets we track, coloured by the group they count in
-function walletsOf(x: Xray): Wal[] {
+export function walletsOf(x: Xray): Wal[] {
   const top = x.chain?.top ?? [];
   return top.map((h) => ({
     rank: h.rank, address: h.address, pct: h.pct, tag: h.tag, d15m: h.d15m,
@@ -108,7 +108,7 @@ type Box = { x: number; y: number; w: number; h: number };
 type Item<T> = { v: number; data: T };
 
 // squarified treemap: items laid out in rows that keep each box close to square
-function squarify<T>(items: Item<T>[], r: Box): (Box & { data: T })[] {
+export function squarify<T>(items: Item<T>[], r: Box): (Box & { data: T })[] {
   const total = items.reduce((a, b) => a + b.v, 0);
   if (!total || r.w <= 0 || r.h <= 0) return [];
   const scale = (r.w * r.h) / total;
