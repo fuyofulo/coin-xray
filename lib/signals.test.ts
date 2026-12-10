@@ -144,6 +144,19 @@ describe('computeXray', () => {
     expect(y.stats.mcap).toBeCloseTo(0.0004 * S);
   });
 
+  it('gives each minute open/high/low: from trades where we saw them, from candles otherwise', () => {
+    const candles = [{ t: T0, open: 0.0001, high: 0.0003, low: 0.00005, close: 0.0002 }];
+    const trades = [tr(10.1, 'A', 'buy', 1_000_000, 0.0003), tr(10.5, 'B', 'sell', 1_000_000, 0.0001), tr(10.9, 'C', 'buy', 1_000_000, 0.00025)];
+    const x = computeXray(base(trades, { candles }));
+    const c = x.minutes[0];
+    expect([c.open, c.high, c.low, c.mcap].map((v) => v / S)).toEqual([0.0001, 0.0003, 0.00005, 0.0002].map((v) => expect.closeTo(v, 10)));
+    const m = x.minutes[10];
+    expect(m.open).toBeCloseTo(x.minutes[9].mcap); // opens at the previous close
+    expect(m.high).toBeCloseTo(0.0003 * S);
+    expect(m.low).toBeCloseTo(0.0001 * S);
+    expect(m.mcap).toBeCloseTo(0.00025 * S);
+  });
+
   it('without launch history: no launch buyers, no NEW, pool and info figures win', () => {
     const trades = [tr(20, 'A', 'buy', 8_000_000), tr(29, 'A', 'sell', 2_000_000), tr(29.5, 'DEV', 'sell', 1_000_000)];
     const x = computeXray(base(trades, { historyComplete: false, devHoldPct: 3.2, poolStats: { vol1h: 5000, buys5m: 40, sells5m: 30 } }));

@@ -154,7 +154,7 @@ export function computeXray(inp: XrayInput): Xray {
   // ---- chart: one-minute buckets, close market cap + buy/sell volume ----
   const minutes: Minute[] = [];
   const candles = (inp.candles ?? []).filter((c) => c.t <= now && c.close > 0).sort((a, b) => a.t - b.t);
-  const candleAt = new Map(candles.map((c) => [Math.floor(c.t / MIN) * MIN, c.close]));
+  const candleAt = new Map(candles.map((c) => [Math.floor(c.t / MIN) * MIN, c]));
   const firstT = Math.min(trades[0]?.t ?? Infinity, candles[0]?.t ?? Infinity);
   if (Number.isFinite(firstT)) {
     const nowMin = Math.floor(now / MIN) * MIN;
@@ -164,13 +164,25 @@ export function computeXray(inp: XrayInput): Xray {
     if (i < 0) i = trades.length;
     for (let m = start; m <= nowMin; m += MIN) {
       let buyUsd = 0, sellUsd = 0, traded = false;
+      let open = close, high = close, low = close;
       for (; i < trades.length && trades[i].t < m + MIN; i++) {
         const t = trades[i];
         if (t.side === 'buy') buyUsd += t.usd; else sellUsd += t.usd;
-        if (t.priceUsd > 0) { close = t.priceUsd; traded = true; }
+        if (t.priceUsd > 0) {
+          close = t.priceUsd; traded = true;
+          if (close > high) high = close;
+          if (close < low) low = close;
+        }
       }
-      if (!traded && candleAt.has(m)) close = candleAt.get(m)!;
-      minutes.push({ t: m, mcap: close * S, buyUsd, sellUsd });
+      const c = candleAt.get(m);
+      if (!traded && c) {
+        // a minute we saw no trades in: CoinGecko's candle, open/high/low where it gives them
+        close = c.close;
+        open = c.open && c.open > 0 ? c.open : open;
+        high = Math.max(c.high && c.high > 0 ? c.high : close, open, close);
+        low = Math.min(c.low && c.low > 0 ? c.low : close, open, close);
+      }
+      minutes.push({ t: m, mcap: close * S, open: open * S, high: high * S, low: low * S, buyUsd, sellUsd });
     }
   }
 

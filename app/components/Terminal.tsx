@@ -1,6 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart, createSeriesMarkers,
+  type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
+} from 'lightweight-charts';
 import type { CoinMeta } from '@/lib/source';
 import type { ChainSignals, FeedRow, GroupKey, HolderRow, Minute, Mark, Xray } from '@/lib/types';
 import { PasteBox } from './PasteBox';
@@ -40,7 +44,6 @@ const pct = (v: number | null | undefined, d = 1) => (v == null ? '–' : `${v.t
 const sgn = (v: number, d = 1) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`);
 const dcol = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.05 ? 'var(--dim)' : v > 0 ? 'var(--buy)' : 'var(--sell)');
 const short = (a: string) => (a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a);
-const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 const hhmmss = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const ago = (ms: number | null) => (ms == null ? '–' : ms < 60e3 ? `${Math.round(ms / 1000)}s` : ms < 3600e3 ? `${Math.round(ms / 60e3)}m` : `${(ms / 3600e3).toFixed(1)}h`);
 const span = (from: string | null) => {
@@ -150,12 +153,12 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
           <div className={x.ph}>
             <b>MCAP</b><span>1m · last {xray.minutes.length >= 60 ? `${Math.round(xray.minutes.length / 60)}h` : `${xray.minutes.length}m`}</span>
             <span className={x.right}>
-              <span><span className={x.dot} style={{ background: 'var(--buy)' }} />buy vol</span>
-              <span><span className={x.dot} style={{ background: 'var(--sell)' }} />sell vol</span>
+              <span><span className={x.dot} style={{ background: 'var(--buy)' }} />more buys</span>
+              <span><span className={x.dot} style={{ background: 'var(--sell)' }} />more sells</span>
               <span><span className={x.dot} style={{ background: 'var(--mark)' }} />tracked sale</span>
             </span>
           </div>
-          <Chart minutes={xray.minutes} marks={xray.marks} since={historyLocked ? s.firstTrade : null} />
+          <Chart minutes={xray.minutes} marks={xray.marks} since={historyLocked ? s.firstTrade : null} ath={s.ath} />
         </section>
 
         <section className={`${x.p} ${x.s6}`}>
@@ -227,85 +230,61 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
   );
 }
 
-// ---- chart -------------------------------------------------------------------
-function niceStep(range: number, n = 4) {
-  const raw = range / n;
-  const p = 10 ** Math.floor(Math.log10(raw));
-  const m = raw / p;
-  return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
-}
+// ---- chart: TradingView Lightweight Charts, fed with our own minutes --------
+// Lightweight Charts draws in UTC; shifting each time by the local offset makes its axis read local time.
+const localSec = (t: number) => Math.floor((t - new Date(t).getTimezoneOffset() * 60e3) / 1000) as UTCTimestamp;
 
-function Chart({ minutes, marks, since }: { minutes: Minute[]; marks: Mark[]; since: number | null }) {
-  const W = 800, H = 380, X0 = 44, X1 = 744, TOP = 20, BOT = 250, BASE = 330;
-  const g = useMemo(() => {
-    if (minutes.length < 2) return null;
-    const vals = minutes.map((m) => m.mcap);
-    let lo = Math.min(...vals), hi = Math.max(...vals);
-    if (hi === lo) { hi *= 1.05; lo *= 0.95; }
-    const step = niceStep(hi - lo);
-    lo = Math.floor(lo / step) * step;
-    hi = Math.ceil(hi / step) * step;
-    const xs = (i: number) => X0 + ((X1 - X0) * i) / (minutes.length - 1);
-    const ys = (v: number) => BOT - ((BOT - TOP) * (v - lo)) / (hi - lo);
-    const pts = minutes.map((m, i) => `${xs(i).toFixed(1)},${ys(m.mcap).toFixed(1)}`);
-    const vmax = Math.max(1, ...minutes.map((m) => Math.max(m.buyUsd, m.sellUsd)));
-    const bw = Math.max(1, (X1 - X0) / minutes.length - 1);
-    const grid: { y: number; l: string }[] = [];
-    for (let v = lo; v <= hi + step / 2; v += step) grid.push({ y: ys(v), l: usd(v) });
-    const xl = [0, 0.25, 0.5, 0.75, 1].map((f) => {
-      const i = Math.round(f * (minutes.length - 1));
-      return { x: xs(i), l: f === 1 ? 'now' : hhmm(minutes[i].t) };
+function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[]; since: number | null; ath: number | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  const api = useRef<{ chart: IChartApi; candles: ISeriesApi<'Candlestick'>; vol: ISeriesApi<'Histogram'>; markers: ISeriesMarkersPluginApi<Time>; ath: IPriceLine | null; fitted: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!box.current) return;
+    const chart = createChart(box.current, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#6b7686', fontFamily: getComputedStyle(box.current).fontFamily || 'ui-monospace, monospace', fontSize: 11, attributionLogo: true },
+      grid: { vertLines: { visible: false }, horzLines: { color: '#141a22' } },
+      rightPriceScale: { borderColor: '#19202a', scaleMargins: { top: 0.08, bottom: 0.26 } },
+      timeScale: { borderColor: '#19202a', timeVisible: true, secondsVisible: false, rightOffset: 3, barSpacing: 7 },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: '#566170', labelBackgroundColor: '#222b37' }, horzLine: { color: '#566170', labelBackgroundColor: '#222b37' } },
+      localization: { priceFormatter: (v: number) => usd(v) },
     });
-    const mk = marks
-      .map((m) => ({ ...m, i: Math.round((m.t - minutes[0].t) / 60e3) }))
-      .filter((m) => m.i >= 0 && m.i < minutes.length)
-      .map((m) => ({ x: xs(m.i), y: ys(minutes[m.i].mcap), label: m.label, key: `${m.t}${m.label}` }));
-    const sinceI = since != null ? Math.round((since - minutes[0].t) / 60e3) : -1;
-    return { xs, pts, vmax, bw, grid, xl, mk, sinceX: sinceI > 0 && sinceI < minutes.length ? xs(sinceI) : null };
-  }, [minutes, marks, since]);
+    const candles = chart.addSeries(CandlestickSeries, {
+      upColor: '#3da5ff', downColor: '#ff6b4a', borderVisible: false, wickUpColor: '#3da5ff', wickDownColor: '#ff6b4a',
+      priceFormat: { type: 'custom', formatter: (v: number) => usd(v), minMove: 1 },
+    });
+    const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'custom', formatter: (v: number) => usd(v) }, lastValueVisible: false, priceLineVisible: false });
+    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    api.current = { chart, candles, vol, markers: createSeriesMarkers(candles, []), ath: null, fitted: false };
+    return () => { chart.remove(); api.current = null; };
+  }, []);
 
-  if (!g) return <div className={x.empty}>No trades yet.</div>;
-  const pc = (v: number, d: number) => `${((v / d) * 100).toFixed(2)}%`;
+  useEffect(() => {
+    const a = api.current;
+    if (!a || !minutes.length) return;
+    a.candles.setData(minutes.map((m) => ({ time: localSec(m.t), open: m.open, high: m.high, low: m.low, close: m.mcap })));
+    a.vol.setData(minutes.map((m) => ({
+      time: localSec(m.t),
+      value: m.buyUsd + m.sellUsd,
+      color: m.buyUsd >= m.sellUsd ? 'rgba(61,165,255,0.45)' : 'rgba(255,107,74,0.45)',
+    })));
+    const first = minutes[0].t, last = minutes[minutes.length - 1].t;
+    const mk: SeriesMarker<Time>[] = marks
+      .filter((m) => m.t >= first && m.t <= last)
+      .map((m) => ({ time: localSec(m.t), position: 'aboveBar', shape: 'arrowDown', color: '#f2b33d', text: m.label }));
+    if (since != null && since > first && since <= last) {
+      mk.push({ time: localSec(Math.floor(since / 60e3) * 60e3), position: 'belowBar', shape: 'arrowUp', color: '#566170', text: 'trades seen from here' });
+    }
+    a.markers.setMarkers(mk.sort((p, q) => (p.time as number) - (q.time as number)));
+    if (a.ath) a.candles.removePriceLine(a.ath);
+    a.ath = ath ? a.candles.createPriceLine({ price: ath, color: '#566170', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: 'ath' }) : null;
+    if (!a.fitted) { a.chart.timeScale().fitContent(); a.fitted = true; }
+  }, [minutes, marks, since, ath]);
+
   return (
     <div className={x.chart}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Market cap per minute with buy and sell volume and tracked sales">
-        {g.grid.map((l) => <line key={l.l} x1={X0} x2={X1 + 12} y1={l.y} y2={l.y} stroke="#1a222d" strokeWidth={1} />)}
-        {g.sinceX != null && (
-          <>
-            <rect x={X0} y={TOP - 10} width={g.sinceX - X0} height={BASE - TOP + 46} fill="#ffffff" fillOpacity={0.015} />
-            <line x1={g.sinceX} x2={g.sinceX} y1={TOP - 10} y2={BASE + 36} stroke="#222b37" strokeDasharray="3 3" />
-          </>
-        )}
-        <polygon points={`${X0},${BOT} ${g.pts.join(' ')} ${X1},${BOT}`} fill="#3da5ff" fillOpacity={0.07} />
-        <polyline points={g.pts.join(' ')} fill="none" stroke="#eef2f6" strokeWidth={1.6} />
-        {minutes.map((m, i) => {
-          const bh = (m.buyUsd / g.vmax) * 66, sh = (m.sellUsd / g.vmax) * 36;
-          const xx = g.xs(i) - g.bw / 2;
-          return (
-            <g key={m.t}>
-              {bh > 0 && <rect x={xx} y={BASE - bh} width={g.bw} height={bh} fill="#3da5ff" fillOpacity={0.75} />}
-              {sh > 0 && <rect x={xx} y={BASE} width={g.bw} height={sh} fill="#ff6b4a" fillOpacity={0.75} />}
-            </g>
-          );
-        })}
-        <line x1={X0} x2={X1 + 12} y1={BASE} y2={BASE} stroke="#222b37" strokeWidth={1} />
-        {g.mk.map((m) => (
-          <g key={m.key}>
-            <line x1={m.x} x2={m.x} y1={m.y} y2={262} stroke="#f2b33d" strokeWidth={1} strokeDasharray="2 3" />
-            <circle cx={m.x} cy={m.y} r={3.5} fill="#f2b33d" />
-          </g>
-        ))}
-      </svg>
-      {g.grid.map((l) => <span key={l.l} className={x.axis} style={{ right: 4, top: pc(l.y, H), transform: 'translateY(-50%)' }}>{l.l}</span>)}
-      {g.xl.map((l) => <span key={l.l + l.x} className={x.axis} style={{ left: pc(l.x, W), bottom: 2, transform: 'translateX(-50%)' }}>{l.l}</span>)}
-      {g.mk.map((m) => <span key={m.key} className={`${x.tag} ${x.markTag}`} style={{ left: pc(m.x, W), top: pc(m.y, H) }}>{m.label}</span>)}
-      <span className={x.axis} style={{ left: 6, top: '69%', color: 'var(--buy)' }}>buys</span>
-      <span className={x.axis} style={{ left: 6, top: '88%', color: 'var(--sell)' }}>sells</span>
-      {g.sinceX != null && (
-        <span className={x.axis} style={{ left: pc(g.sinceX, W), top: '67%', padding: '0 6px', transform: g.sinceX > W / 2 ? 'translateX(-100%)' : undefined }}>
-          {g.sinceX > W / 2 ? 'trades seen from here →' : '← trades seen from here'}
-        </span>
-      )}
+      <div ref={box} className={x.chartBox} role="img" aria-label="Market cap per minute as candles, with volume and tracked sales" />
+      {minutes.length < 1 && <div className={x.empty}>No trades yet.</div>}
     </div>
   );
 }

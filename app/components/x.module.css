@@ -43,7 +43,7 @@
 
 /* chart */
 .chart { position: relative; }
-.chart svg { width: 100%; height: auto; display: block; }
+.chartBox { height: 380px; width: 100%; }
 .axis { position: absolute; font-size: 10px; color: var(--dim); white-space: nowrap; }
 .markTag { position: absolute; transform: translate(-50%, -150%); background: #2e2310; color: var(--mark); }
 

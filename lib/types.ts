@@ -28,7 +28,7 @@ export interface XrayInput {
   holderCount: number | null; // token info holders.count
   holderCountAgo15m: number | null; // from the holders chart or our own snapshot
   trades: Trade[]; // every trade we have since launch, any order
-  candles?: { t: number; close: number }[]; // 1-minute price closes (USD); fill the chart where we have no trades
+  candles?: { t: number; close: number; open?: number; high?: number; low?: number }[]; // 1-minute price candles (USD); fill the chart where we have no trades
   launchBuyers?: number; // how many first buyers count as "launch buyers" (default 50)
   repeatTrades?: number; // trades in one hour that make a wallet "repeat" (default 10)
   feedSize?: number; // rows in the trades feed (default 40)
@@ -60,6 +60,9 @@ export interface Flow {
 export interface Minute {
   t: number; // minute start, ms
   mcap: number; // close market cap, USD
+  open: number; // market cap at the minute's open (the previous close when we saw its trades)
+  high: number;
+  low: number;
   buyUsd: number;
   sellUsd: number;
 }

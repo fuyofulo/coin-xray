@@ -141,7 +141,7 @@ export async function loadXray(coin: string, opts: { feedMinUsd?: number } = {},
   const ago15 = [...s.holderCounts].reverse().find((h) => h.t <= now - 15 * 60_000)?.count ?? null;
   const minuteRows = (ohlcv?.data?.attributes?.ohlcv_list ?? []) as number[][];
   const hourRows = (ohlcvH?.data?.attributes?.ohlcv_list ?? []) as number[][];
-  const candles = minuteRows.map((c) => ({ t: c[0] * 1000, close: c[4] }));
+  const candles = minuteRows.map((c) => ({ t: c[0] * 1000, open: c[1], high: c[2], low: c[3], close: c[4] }));
   // [t, open, high, low, close, volume]; a stray wick from one odd trade still counts, as on any chart
   const athPriceUsd = Math.max(0, ...hourRows.map((c) => c[2]), ...minuteRows.map((c) => c[2])) || null;
 
