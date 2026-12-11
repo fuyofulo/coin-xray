@@ -13,7 +13,7 @@ export default function SupplyLab() {
     <div className={x.page} style={{ padding: 16 }}>
       <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Supply map options · example coin</div>
       <div style={{ color: 'var(--mute)', marginTop: 4, maxWidth: 760 }}>
-        Round 6: locked look (mix A, lime dev, no lines). The pool read as empty space; here are two colours and two patterns for it. Hover any tile for its details.
+        Round 7: locked look (mix A, lime dev, no lines) with your light grey pool, plain and with three patterns. Hover any tile for its details.
       </div>
       {!d ? <div style={{ marginTop: 20, color: 'var(--mute)' }}>Loading…</div> : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 20, alignItems: 'flex-start' }}>

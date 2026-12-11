@@ -8,19 +8,20 @@ import type { CoinMeta } from '@/lib/source';
 import type { GroupKey, Xray } from '@/lib/types';
 
 export type Resp = { meta: CoinMeta; xray: Xray };
-export type Palette = { name: string; what: string; c: Record<GroupKey, string>; pool?: 'hatch' | 'waves' };
+export type Palette = { name: string; what: string; c: Record<GroupKey, string>; pool?: 'hatch' | 'cross' | 'waves' };
 
 // locked 11 Dec (owner): original colours, pink top 10, lime dev, original teal everyone else, no lines
 export const LOCKED: Palette = {
   name: 'locked', what: 'mix A, lime dev, no lines',
   c: { pool: '#2b3747', launch: '#f2b33d', top: '#ff5d8f', dev: '#a3e635', rest: '#2fc4a8' },
 };
-// round 6: the pool read as empty dark space; two colours and two patterns (lines lighter than the base, never darker)
+// round 7: owner picked the light grey pool; patterns on it (lines lighter than the grey, never darker)
+const GREY = { ...LOCKED.c, pool: '#a9b8c9' };
 export const POOL_OPTIONS: Palette[] = [
-  { name: 'pool steel blue', what: 'A solid mid blue: clearly a filled block, cooler than the teal of everyone else.', c: { ...LOCKED.c, pool: '#3d6b9e' } },
-  { name: 'pool light grey', what: 'A solid light grey-blue: neutral, so the coloured holder groups stay the loudest.', c: { ...LOCKED.c, pool: '#a9b8c9' } },
-  { name: 'pool hatched', what: 'The dark pool with light diagonal hatching, the usual mark for a reserve rather than a holder.', c: LOCKED.c, pool: 'hatch' },
-  { name: 'pool waves', what: 'The dark pool with light wave lines: liquidity, read as water.', c: LOCKED.c, pool: 'waves' },
+  { name: 'grey, plain', what: 'The light grey pool as it was, for comparison.', c: GREY },
+  { name: 'grey, hatched', what: 'Light diagonal lines: the usual mark for a reserve rather than a holder.', c: GREY, pool: 'hatch' },
+  { name: 'grey, crosshatched', what: 'Lines both ways: a finer, fabric-like texture.', c: GREY, pool: 'cross' },
+  { name: 'grey, waves', what: 'Light wave lines: liquidity, read as water.', c: GREY, pool: 'waves' },
 ];
 
 const LABEL: Record<GroupKey, string> = { pool: 'pool', launch: 'launch buyers', top: 'top 10', dev: 'dev', rest: 'everyone else' };
@@ -179,6 +180,8 @@ export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palet
   const box = useRef<HTMLDivElement>(null);
   const pid = `pool-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const C = palette.c;
+  // pattern lines are always lighter than the pool colour; stronger on a light pool so they still show
+  const patInk = mix(C.pool, '#ffffff', isLight(C.pool) ? 0.55 : 0.22);
   const gs = groupsOf(d.xray);
   const ws = walletsOf(d.xray);
   const H = 300;
@@ -219,10 +222,11 @@ export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palet
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Every tracked wallet as a box sized by its share of supply" style={{ display: 'block' }}>
           {palette.pool && (
             <defs>
-              <pattern id={pid} patternUnits="userSpaceOnUse" {...(palette.pool === 'hatch' ? { width: 7, height: 7, patternTransform: 'rotate(45)' } : { width: 24, height: 10 })}>
-                {palette.pool === 'hatch'
-                  ? <line x1={0} y1={0} x2={0} y2={7} stroke={mix(C.pool, '#ffffff', 0.22)} strokeWidth={1.5} />
-                  : <path d="M0 5 Q6 1.5 12 5 T24 5" fill="none" stroke={mix(C.pool, '#ffffff', 0.25)} strokeWidth={1} />}
+              <pattern id={pid} patternUnits="userSpaceOnUse" {...(palette.pool === 'waves' ? { width: 24, height: 10 } : { width: 7, height: 7, patternTransform: 'rotate(45)' })}>
+                {palette.pool === 'waves'
+                  ? <path d="M0 5 Q6 1.5 12 5 T24 5" fill="none" stroke={patInk} strokeWidth={1.2} />
+                  : <line x1={0} y1={0} x2={0} y2={7} stroke={patInk} strokeWidth={1.5} />}
+                {palette.pool === 'cross' && <line x1={0} y1={0} x2={7} y2={0} stroke={patInk} strokeWidth={1.5} />}
               </pattern>
             </defs>
           )}
