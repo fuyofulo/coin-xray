@@ -10,6 +10,15 @@ import type { GroupKey, Xray } from '@/lib/types';
 export type Resp = { meta: CoinMeta; xray: Xray };
 export type Palette = { name: string; what: string; c: Record<GroupKey, string> };
 
+// round 5: the owner's pick (mix A, no lines) with a coloured dev in place of white
+const MIX_A: Record<GroupKey, string> = { pool: '#2b3747', launch: '#f2b33d', top: '#ff5d8f', dev: '#eef2f6', rest: '#2fc4a8' };
+export const DEV_OPTIONS: Palette[] = [
+  { name: 'dev lime', what: 'A yellow-green, far enough from the teal of everyone else to read as its own group.', c: { ...MIX_A, dev: '#a3e635' } },
+  { name: 'dev green', what: 'A true green. Shown so you can judge it next to the teal of everyone else.', c: { ...MIX_A, dev: '#4ade80' } },
+  { name: 'dev sky blue', what: 'Not green: a light blue, clear of the teal and the dark pool.', c: { ...MIX_A, dev: '#5ab8ff' } },
+  { name: 'dev violet', what: 'Not green: the violet the top 10 used before it turned pink.', c: { ...MIX_A, dev: '#9d7cff' } },
+];
+
 export const PALETTES: Palette[] = [
   {
     name: 'your mix A',
