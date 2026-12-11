@@ -11,7 +11,7 @@ import { LOCKED } from './SupplyOptions';
 import x from './x.module.css';
 import { fitStems, type Box } from '@/lib/stemLayout';
 
-export type PriceLook = 'stems' | 'tape' | 'flags' | 'line';
+export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol';
 export type SkinKey = 'ink' | 'navy' | 'graphite' | 'paper';
 
 type Skin = { name: string; bg: string; head: string; line: string; grid: string; axis: string; text: string; bright: string; price: string; buy: string; sell: string; tip: string; onChip: string };
@@ -31,6 +31,8 @@ const L = 10, R = 70;
 const PH = 236;
 const VH = 26;
 const TAPE = 104;
+const LANE = 24; // one row per group in the lanes look
+const WV = 76; // the who-volume strip
 const AX = 22;
 const CW = 6.1; // px per character at 10px in the page's monospace
 
@@ -133,7 +135,8 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
   const TOP = look === 'flags' ? 10 + nRows * ROW + 6 : 14;
   const priceTop = TOP;
   const lowTop = priceTop + PH + 6; // volume strip, or the big-wallet tape
-  const lowH = look === 'tape' ? TAPE : VH;
+  const lowH = look === 'tape' ? TAPE : look === 'lanes' ? LEGEND.length * LANE + 8 + VH : look === 'whovol' ? WV : VH;
+  const volTop = look === 'lanes' ? lowTop + LEGEND.length * LANE + 8 : lowTop;
   const axTop = lowTop + lowH + 4;
   const H = axTop + AX;
   const plotW = w - L - R;
@@ -329,6 +332,62 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     );
   }
 
+  if (look === 'paint') {
+    // the line itself turns colour where big wallets moved: over that minute it is drawn thick in the
+    // group's colour; several groups in one minute sit side by side along the line, sales first
+    const full = linePath(xs, closes);
+    const TH = 4.5;
+    const byMin = new Map<number, Ev[]>();
+    for (const e of raw) byMin.set(e.i, [...(byMin.get(e.i) ?? []), e]);
+    const bands: { k: string; x0: number; x1: number; col: string }[] = [];
+    const depth = new Map<string, number>();
+    for (const [i, evs] of byMin) {
+      evs.sort((a, b) => (a.side === b.side ? LEGEND.indexOf(a.g) - LEGEND.indexOf(b.g) : a.side === 'sell' ? -1 : 1));
+      const pw = Math.max(bw / evs.length, 4);
+      let x0 = xi(i) - bw / 2 - (pw * evs.length) / 2;
+      evs.forEach((e, j) => { bands.push({ k: `${i}_${j}`, x0, x1: x0 + pw, col: COL[e.g] }); x0 += pw; });
+      depth.set(`${i}_sell`, 4); depth.set(`${i}_buy`, 4);
+    }
+    // bursts: moves on one side no more than 2 minutes apart; the biggest get their total %
+    const sorted = [...raw].sort((a, b) => a.i - b.i);
+    const bursts: { side: 'buy' | 'sell'; i0: number; i1: number; pct: number }[] = [];
+    for (const e of sorted) {
+      const b = [...bursts].reverse().find((o) => o.side === e.side && e.i - o.i1 <= 2);
+      if (b) { b.i1 = e.i; b.pct += e.pct; } else bursts.push({ side: e.side, i0: e.i, i1: e.i, pct: e.pct });
+    }
+    const tags = [...bursts].sort((a, b) => b.pct - a.pct).slice(0, 6).map((b) => {
+      const span = closes.slice(Math.max(0, b.i0 - 1), b.i1 + 1);
+      let d = 0;
+      for (let i = b.i0; i <= b.i1; i++) d = Math.max(d, depth.get(`${i}_${b.side}`) ?? 0);
+      const cx = (xi(b.i0) + xi(b.i1)) / 2;
+      const y = b.side === 'sell' ? Math.max(...span) + d + 12 : Math.min(...span) - d - 5;
+      const label = `${b.side === 'sell' ? '−' : '+'}${pc(b.pct)}`;
+      const lw = label.length * CW;
+      const box: Box = { x0: cx - lw / 2, x1: cx + lw / 2, y0: y - 9, y1: y + 2 };
+      if (box.x1 > w - R - 2) { box.x0 -= box.x1 - (w - R - 2); box.x1 = w - R - 2; }
+      if (box.x0 < L + 2) { box.x1 += L + 2 - box.x0; box.x0 = L + 2; }
+      const show = !placed.some((o) => hits(o, box));
+      if (show) placed.push(box);
+      return { b, box, y, label, show };
+    });
+    priceLine = (
+      <g>
+        <defs>
+          {bands.map((b) => <clipPath key={b.k} id={`${uid}p${b.k}`}><rect x={b.x0} y={priceTop - 30} width={b.x1 - b.x0} height={PH + 60} /></clipPath>)}
+        </defs>
+        <path d={full} fill="none" stroke={S.price} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
+        {bands.map((b) => <path key={b.k} d={full} clipPath={`url(#${uid}p${b.k})`} fill="none" stroke={b.col} strokeWidth={TH} strokeLinejoin="round" />)}
+      </g>
+    );
+    marksLayer = (
+      <g>
+        {tags.filter((t) => t.show).map(({ b, box, y, label }) => (
+          <text key={`b${b.i0}${b.side}`} x={(box.x0 + box.x1) / 2} y={y} textAnchor="middle" fontSize={10} fontWeight={700} fill={sideCol(b.side)} {...halo}>{label}</text>
+        ))}
+      </g>
+    );
+  }
+
   // ---- the strip under the price: volume, or (tape) big-wallet buys up and sales down
   let lowLayer: ReactNode;
   if (look === 'tape') {
@@ -373,13 +432,76 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
         {merged.map((e) => <line key={`gd${e.i}${e.g}${e.side}`} x1={xi(e.i)} x2={xi(e.i)} y1={closes[e.i] + 4} y2={lowTop} stroke={COL[e.g]} strokeOpacity={0.22} strokeDasharray="2 3" />)}
       </g>
     );
+  } else if (look === 'whovol') {
+    // the volume bars say who: buys up, sales down; the big wallets' part in their group's colour
+    // from the middle out, everyone else plain grey past it
+    const mid = lowTop + WV / 2, half = WV / 2 - 3;
+    const usdOf = (e: Ev) => (e.pct / 100) * minutes[e.i].mcap;
+    const per = minutes.map((m, i) => {
+      const evs = raw.filter((e) => e.i === i).sort((a, b) => LEGEND.indexOf(a.g) - LEGEND.indexOf(b.g));
+      const bigB = evs.filter((e) => e.side === 'buy'), bigS = evs.filter((e) => e.side === 'sell');
+      const sumB = bigB.reduce((s, e) => s + usdOf(e), 0), sumS = bigS.reduce((s, e) => s + usdOf(e), 0);
+      return { bigB, bigS, totB: Math.max(m.buyUsd, sumB), totS: Math.max(m.sellUsd, sumS) };
+    });
+    const vmax = Math.max(1, ...per.map((p) => Math.max(p.totB, p.totS)));
+    const sy = (v: number) => (v / vmax) * half;
+    const tw = Math.max(1.5, Math.min(6, bw * 0.7));
+    lowLayer = (
+      <g>
+        {per.map((p, i) => {
+          const x0 = xi(i) - tw / 2;
+          let up = mid - 0.5, dn = mid + 0.5;
+          const parts: ReactNode[] = [];
+          for (const e of p.bigB) { const h = sy(usdOf(e)); up -= h; parts.push(<rect key={`b${e.g}`} x={x0} y={up} width={tw} height={h} fill={COL[e.g]} />); }
+          for (const e of p.bigS) { const h = sy(usdOf(e)); parts.push(<rect key={`s${e.g}`} x={x0} y={dn} width={tw} height={h} fill={COL[e.g]} />); dn += h; }
+          const restB = sy(p.totB) - (mid - 0.5 - up), restS = sy(p.totS) - (dn - mid - 0.5);
+          return (
+            <g key={i}>
+              {restB > 0.3 && <rect x={x0} y={up - restB} width={tw} height={restB} fill={S.axis} opacity={0.38} />}
+              {restS > 0.3 && <rect x={x0} y={dn} width={tw} height={restS} fill={S.axis} opacity={0.38} />}
+              {parts}
+            </g>
+          );
+        })}
+        <line x1={L} x2={w - R} y1={mid} y2={mid} stroke={S.line} />
+        <text x={w - R + 8} y={lowTop + 10} fontSize={9.5} fill={S.axis}>buys</text>
+        <text x={w - R + 8} y={lowTop + WV - 3} fontSize={9.5} fill={S.axis}>sales</text>
+      </g>
+    );
   } else {
     lowLayer = (
       <g>
+        {look === 'lanes' && (() => {
+          // one row per group: a sale hangs down from the row's middle, a buy stands up; height = share
+          const sums = new Map<string, number>();
+          for (const e of raw) { const k = `${e.i}|${e.side}|${e.g}`; sums.set(k, (sums.get(k) ?? 0) + e.pct); }
+          const maxPct = Math.max(1, ...sums.values());
+          const half = LANE / 2 - 1.5;
+          const tw = Math.max(2, Math.min(6, bw * 0.8));
+          return LEGEND.map((g, k) => {
+            const midY = lowTop + k * LANE + LANE / 2;
+            const sold = raw.filter((e) => e.g === g && e.side === 'sell').reduce((s, e) => s + e.pct, 0);
+            const got = raw.filter((e) => e.g === g && e.side === 'buy').reduce((s, e) => s + e.pct, 0);
+            const bars = [...sums].filter(([key]) => key.endsWith(`|${g}`)).map(([key, v]) => {
+              const [i, side] = key.split('|');
+              const h = Math.max(3, Math.sqrt(v / maxPct) * half);
+              return <rect key={key} x={xi(+i) - tw / 2} y={side === 'sell' ? midY + 0.5 : midY - 0.5 - h} width={tw} height={h} rx={1} fill={COL[g]} />;
+            });
+            return (
+              <g key={g}>
+                <line x1={L} x2={w - R} y1={midY} y2={midY} stroke={S.line} />
+                {bars}
+                <text x={L + 2} y={midY - 2.5} fontSize={9} fill={S.axis} {...halo}>{WHO[g]}</text>
+                {sold > 0 && <text x={w - R + 6} y={midY + 3.5} fontSize={9} fontWeight={700} fill={S.sell}>−{sold.toFixed(1)}</text>}
+                {got > 0 && <text x={w - 3} y={midY + 3.5} fontSize={9} fontWeight={700} fill={S.buy} textAnchor="end">+{got.toFixed(1)}</text>}
+              </g>
+            );
+          });
+        })()}
         {minutes.map((m, i) => {
           const b = (m.buyUsd / vMax) * VH, s = (m.sellUsd / vMax) * VH;
           if (b + s < 0.5) return null;
-          const base = lowTop + VH;
+          const base = volTop + VH;
           return (
             <g key={m.t}>
               <rect x={xi(i) - barW / 2} y={base - b} width={barW} height={b} fill={S.buy} opacity={0.45} />
@@ -387,7 +509,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
             </g>
           );
         })}
-        <text x={w - R + 8} y={lowTop + 10} fill={S.axis} fontSize={9.5}>vol</text>
+        <text x={w - R + 8} y={volTop + 10} fill={S.axis} fontSize={9.5}>vol</text>
       </g>
     );
   }
@@ -494,6 +616,15 @@ function LookKey({ look, S }: { look: PriceLook; S: Skin }) {
       <span style={{ width: 14, height: 9, border: `1.25px solid ${S.text}`, borderRadius: 2, display: 'inline-block', marginLeft: 4 }} />bought
     </span>
   );
+  if (look === 'paint') return (
+    <span style={k}>
+      <svg width={30} height={14} aria-hidden>
+        <path d="M1,4 L29,10" stroke={S.text} strokeWidth={1.5} /><path d="M9,5.7 L15,6.9" stroke={COL.launch} strokeWidth={3.5} /><path d="M15,6.9 L21,8.1" stroke={COL.top} strokeWidth={3.5} />
+      </svg>
+      colour on the line = who moved
+    </span>
+  );
+  if (look === 'lanes' || look === 'whovol') return <span style={k}>bar down = sold · up = bought</span>;
   if (look === 'line') return (
     <span style={k}>
       <span style={{ width: 14, height: 3, background: S.sell, display: 'inline-block' }} />sold
