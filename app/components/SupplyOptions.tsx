@@ -256,7 +256,7 @@ export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palet
             position: 'absolute', pointerEvents: 'none', zIndex: 5, width: CARD_W,
             left: Math.max(4, Math.min(hov.x > hov.bw / 2 ? hov.x - 18 - CARD_W : hov.x + 18, hov.bw - CARD_W - 4)),
             top: Math.max(4, Math.min(hov.y - cardH(card) / 2, hov.bh - cardH(card) - 4)),
-            background: '#11161d', border: '1px solid #2a3340', boxShadow: '0 6px 20px rgba(0,0,0,.45)', padding: '9px 11px', fontSize: 11, color: 'var(--text)',
+            background: 'var(--tip)', border: '1px solid var(--input)', boxShadow: '0 6px 20px rgba(0,0,0,.45)', padding: '9px 11px', fontSize: 11, color: 'var(--text)',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ width: 9, height: 9, background: C[hc.data.g], flex: 'none' }} />
@@ -267,12 +267,12 @@ export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palet
               {card.rows.map(([l, v, tone]) => (
                 <Fragment key={l}>
                   <span style={{ color: 'var(--mute)' }}>{l}</span>
-                  <span style={{ textAlign: 'right', whiteSpace: 'nowrap', color: tone === 'up' ? '#3da5ff' : tone === 'down' ? '#ff6b4a' : 'var(--bright)' }}>{v}</span>
+                  <span style={{ textAlign: 'right', whiteSpace: 'nowrap', color: tone === 'up' ? 'var(--buy)' : tone === 'down' ? 'var(--sell)' : 'var(--bright)' }}>{v}</span>
                 </Fragment>
               ))}
             </div>
             {card.note && <div style={{ color: 'var(--mute)', marginTop: 8, lineHeight: 1.45 }}>{card.note}</div>}
-            {card.foot && <div style={{ color: 'var(--mute)', marginTop: 8, paddingTop: 6, borderTop: '1px solid #222a35' }}>{card.foot}</div>}
+            {card.foot && <div style={{ color: 'var(--mute)', marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--line)' }}>{card.foot}</div>}
           </div>
         )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, color: 'var(--mute)', fontSize: 10.5 }}>

@@ -1,23 +1,25 @@
 :root {
-  --bg: #07090c;
-  --bar: #0a0d11;
-  --panel: #0c1015;
-  --line: #19202a;
-  --line2: #121820;
-  --input: #222b37;
-  --text: #c9d1dc;
-  --bright: #eef2f6;
-  --mute: #6b7686;
-  --dim: #566170;
-  --wallet: #8c97a6;
-  --buy: #3da5ff;
-  --sell: #ff6b4a;
+  /* warm graphite, the price chart's skin, across the whole page */
+  --bg: #100f0d;
+  --bar: #1a1916;
+  --panel: #151412;
+  --line: #2a2824;
+  --line2: #22201d;
+  --input: #3a3732;
+  --tip: #1e1c19;
+  --text: #d4cdc3;
+  --bright: #f7f2ea;
+  --mute: #8a8378;
+  --dim: #7d766d;
+  --wallet: #a39b90;
+  --buy: #5aa9e6;
+  --sell: #f07050;
   --mark: #f2b33d;
   --live: #39e0a0;
-  --c-pool: #263140;
+  --c-pool: #a9b8c9;
   --c-launch: #f2b33d;
-  --c-top: #9d7cff;
-  --c-dev: #eef2f6;
+  --c-top: #ff5d8f;
+  --c-dev: #a3e635;
   --c-rest: #2fc4a8;
   color-scheme: dark;
 }

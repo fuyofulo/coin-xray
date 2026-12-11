@@ -14,12 +14,12 @@ type Resp = { meta: CoinMeta; xray: Xray; usage: { calls: number; cap: number } 
 const POLL_MS = 5000; // the server shares its own refresh times, so this costs no extra CoinGecko calls
 
 const TAG_STYLE: Record<string, [string, string]> = {
-  DEV: ['#2a2f37', '#eef2f6'],
+  DEV: ['#232b12', '#a3e635'],
   LB: ['#2e2310', '#f2b33d'],
   BUNDLE: ['#2e2310', '#f2b33d'],
-  TOP: ['#1e1836', '#b9a2ff'],
+  TOP: ['#33161f', '#ff5d8f'],
   NEW: ['#0d2622', '#2fc4a8'],
-  RPT: ['#1a1f27', '#8c97a6'],
+  RPT: ['#24221e', '#a39b90'],
 };
 
 // ---- formatting --------------------------------------------------------------
@@ -142,13 +142,15 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
       </section>
 
       <main className={x.grid}>
-        <div className={x.s6} style={{ minWidth: 0 }}>
+        {/* the chart gets 65% of the row, the supply map the rest */}
+        <div className={x.top}>
+        <div style={{ minWidth: 0 }}>
           {xray.minutes.length > 0
-            ? <PriceChart minutes={xray.minutes} marks={xray.marks} buyMarks={xray.buyMarks ?? []} ath={s.ath} />
+            ? <PriceChart minutes={xray.minutes} marks={xray.marks} buyMarks={xray.buyMarks ?? []} ath={s.ath} priceH={265} />
             : <section className={x.p}><div className={x.empty}>No trades yet.</div></section>}
         </div>
 
-        <section className={`${x.p} ${x.s6}`}>
+        <section className={x.p}>
           <Treemap d={d} />
           {holdersLocked && !xray.chain && (
             <div className={x.lock}>
@@ -156,6 +158,7 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
             </div>
           )}
         </section>
+        </div>
 
         <Tiles d={d} />
 

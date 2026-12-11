@@ -29,7 +29,7 @@ const WHO: Record<GroupKey, string> = { pool: 'pool', launch: 'launch buyers', t
 const LEGEND: GroupKey[] = ['launch', 'top', 'dev', 'rest'];
 
 const L = 10, R = 70;
-const PH = 236;
+const PH_DEFAULT = 236; // height of the price area; a page can ask for more
 const VH = 26;
 const AX = 22;
 const NAVH = 34; // the overview strip (navigator style)
@@ -103,9 +103,10 @@ type Drag =
   | { kind: 'brush'; a: number; b: number }
   | { kind: 'nav'; part: 'move' | 'left' | 'right'; x0: number; i0: number; i1: number };
 
-type Props = { minutes: Minute[]; marks: Mark[]; buyMarks: BuyMark[]; ath: number | null; skin?: SkinKey; title?: string; zoom?: ZoomStyle };
+type Props = { minutes: Minute[]; marks: Mark[]; buyMarks: BuyMark[]; ath: number | null; skin?: SkinKey; title?: string; zoom?: ZoomStyle; priceH?: number };
 
-export function PriceChart({ minutes, marks, buyMarks, ath, skin = 'graphite', title = 'MCAP', zoom = 'buttons' }: Props) {
+export function PriceChart({ minutes, marks, buyMarks, ath, skin = 'graphite', title = 'MCAP', zoom = 'buttons', priceH = PH_DEFAULT }: Props) {
+  const PH = priceH;
   const S = SKINS[skin];
   const wrap = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
