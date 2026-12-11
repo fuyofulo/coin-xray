@@ -22,7 +22,7 @@ export default function SupplyLab() {
     <div className={x.page} style={{ padding: 16 }}>
       <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Supply map options · example coin</div>
       <div style={{ color: 'var(--mute)', marginTop: 4, maxWidth: 760 }}>
-        Round 4: wallet treemap only, no dotted fill. One row per palette. Left: thin lines between tiles. Right: no lines; wallets in the same group are told apart by slightly different shades of the group colour.
+        Round 4: wallet treemap only, no dotted fill. One row per palette. Left: thin lines between tiles. Right: no lines; wallets in the same group are told apart by lighter tints of the group colour, never darker.
       </div>
       {!d ? <div style={{ marginTop: 20, color: 'var(--mute)' }}>Loading…</div> : PALETTES.map((p) => (
         <div key={p.name} style={{ marginTop: 24 }}>

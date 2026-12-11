@@ -34,7 +34,6 @@ export const PALETTES: Palette[] = [
 
 const LABEL: Record<GroupKey, string> = { pool: 'pool', launch: 'launch buyers', top: 'top 10', dev: 'dev', rest: 'everyone else' };
 const ORDER: GroupKey[] = ['pool', 'launch', 'top', 'dev', 'rest'];
-const PANEL = '#0c1015';
 const W = 496; // drawing width inside a ~520 px panel
 
 type Wal = { rank: number; address: string; pct: number; tag: string | null; d15m: number | null; g: GroupKey };
@@ -120,8 +119,9 @@ function squarify<T>(items: Item<T>[], r: Box): (Box & { data: T })[] {
 
 type Cell = { g: GroupKey; label: string; pct: number; d15m: number | null; many?: number; title: string };
 
-// shades for wallets inside one group when there are no lines: neighbours (placed one after another) differ
-const STEPS = [0, 0.1, 0.18, 0.05, 0.14];
+// no lines: wallets inside one group get lighter tints of the group colour (never darker),
+// so neighbours (placed one after another) differ while every tile reads as its group
+const TINTS = [0, 0.12, 0.22, 0.06, 0.17];
 
 export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; palette?: Palette; lines?: boolean }) {
   const C = palette.c;
@@ -144,8 +144,7 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
     let j = 0;
     for (const c of squarify(items, gb)) {
       const base = C[c.data.g];
-      // wallets we don't name sit a little back towards the panel
-      const fill = c.data.many != null ? mix(base, PANEL, 0.3) : lines ? base : shade(base, STEPS[j++ % STEPS.length]);
+      const fill = lines ? base : mix(base, '#ffffff', TINTS[j++ % TINTS.length]);
       cells.push({ ...c, fill });
     }
   }
