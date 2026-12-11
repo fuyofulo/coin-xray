@@ -11,7 +11,7 @@ import { LOCKED } from './SupplyOptions';
 import x from './x.module.css';
 import { fitStems, type Box } from '@/lib/stemLayout';
 
-export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol' | 'badges' | 'pills';
+export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol' | 'badges' | 'pills' | 'pillsHover';
 export type SkinKey = 'ink' | 'navy' | 'graphite' | 'paper';
 
 type Skin = { name: string; bg: string; head: string; line: string; grid: string; axis: string; text: string; bright: string; price: string; buy: string; sell: string; tip: string; onChip: string };
@@ -181,7 +181,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
       },
     };
   }) : null;
-  const pad = stemFit?.pad ?? (look === 'badges' || look === 'pills' ? { lo: 0.3, hi: 0.2 } : { lo: 0.08, hi: 0.08 });
+  const pad = stemFit?.pad ?? (look === 'badges' || look === 'pills' || look === 'pillsHover' ? { lo: 0.3, hi: 0.2 } : { lo: 0.08, hi: 0.08 });
   lo = Math.max(0, lo0 - span * pad.lo);
   hi = hi0 + span * pad.hi;
   const py = scale(pad);
@@ -389,7 +389,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     );
   }
 
-  if (look === 'badges' || look === 'pills') {
+  if (look === 'badges' || look === 'pills' || look === 'pillsHover') {
     // the line keeps its width; over a minute a group moved it simply takes that group's colour.
     // Each burst (one side, moves no more than 2 minutes apart) gets a tag that names who and says
     // sold or bought: letter badges + total (badges), or one worded pill per group (pills).
@@ -415,31 +415,47 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     if (showAth) placed.push({ x0: L + 4, x1: L + 4 + athW(`ath ${usd(ath!)}`), y0: py(ath!) - 14, y1: py(ath!) - 1 });
     const PILL = 15, BADGE = 13;
     const lineHit = (bx: Box) => closes.some((y, i) => xs[i] > bx.x0 - 3 && xs[i] < bx.x1 + 3 && y > bx.y0 - 3 && y < bx.y1 + 3);
-    const tags = [...bursts].sort((a, b) => b.tot - a.tot).map((b) => {
+    // pills: only the burst under the pointer (and in 'pills' the biggest one, always) gets its words
+    const ranked = [...bursts].sort((a, b) => b.tot - a.tot);
+    const gap = (b: Burst) => (hover == null ? Infinity : hover < b.i0 ? b.i0 - hover : hover > b.i1 ? hover - b.i1 : 0);
+    const near = ranked.filter((b) => gap(b) <= 2).sort((a, b) => gap(a) - gap(b))[0];
+    const shown = look === 'badges' ? ranked : [...new Set([look === 'pills' ? ranked[0] : undefined, near].filter((b): b is Burst => !!b))];
+    // the hover box (HTML, 224 px wide) sits beside the pointer; the hovered pills step around it
+    const tipBox = (): Box | null => {
+      if (hover == null) return null;
+      const nW = (marks.find((m) => m.minute === hover)?.sells.length ?? 0) + (buyMarks.find((m) => m.minute === hover)?.buys.length ?? 0);
+      const th = 58 + (nW ? 9 + 18 * nW : 0);
+      const x0 = xi(hover) > w / 2 ? xi(hover) - 14 - 226 : xi(hover) + 14;
+      return { x0, x1: x0 + 226, y0: priceTop + 4, y1: priceTop + 4 + th };
+    };
+    const tags = shown.map((b) => {
+      if (look !== 'badges' && b === near) { const t = tipBox(); if (t) placed.push(t); }
       const items = [...b.by].sort((p, q) => q[1] - p[1]);
       const verb = b.side === 'sell' ? 'sold' : 'bought';
-      const rows = look === 'pills'
+      const rows = look !== 'badges'
         ? items.map(([g, p]) => ({ g, text: `${WHO[g]} ${verb} ${pc(p)}` }))
         : [];
       const tail = `${verb} ${pc(b.tot)}`;
-      const W = look === 'pills' ? Math.max(...rows.map((r) => r.text.length * CW * 0.94 + 12)) : items.length * (BADGE + 2) + 3 + tail.length * CW;
-      const Hh = look === 'pills' ? rows.length * (PILL + 2) - 2 : BADGE;
+      const W = look !== 'badges' ? Math.max(...rows.map((r) => r.text.length * CW * 0.94 + 12)) : items.length * (BADGE + 2) + 3 + tail.length * CW;
+      const Hh = look !== 'badges' ? rows.length * (PILL + 2) - 2 : BADGE;
       const span = closes.slice(Math.max(0, b.i0 - 1), b.i1 + 1);
       const yLine = b.side === 'sell' ? Math.max(...span) : Math.min(...span);
       const ax = xi(b.peak) - bw / 2;
-      let box: Box | null = null;
+      let box: Box | null = null, first: Box | null = null;
       for (const dy of [9, 22, 36, 52, 70, 90]) {
         for (const dx of [0, -(W / 2 + 8), W / 2 + 8, -(W + 16), W + 16]) {
           const x0 = Math.min(w - R - 4 - W, Math.max(L + 2, ax - W / 2 + dx));
           const y0 = b.side === 'sell' ? yLine + dy : yLine - dy - Hh;
           const c: Box = { x0, x1: x0 + W, y0, y1: y0 + Hh };
           if (c.y0 < 2 || c.y1 > lowTop - 2) continue;
+          first ??= c;
           if (placed.some((o) => hits(o, c)) || lineHit(c)) continue;
           box = c;
           break;
         }
         if (box) break;
       }
+      if (!box && b === near && look !== 'badges') box = first; // the hovered burst always gets its words
       if (box) placed.push(box);
       return { b, items, rows, tail, box, ax, yLine };
     });
@@ -482,7 +498,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
                   <text x={box.x0 + items.length * (BADGE + 2) + 3} y={box.y0 + 10} fontSize={10} fontWeight={700} fill={sideCol(b.side)} {...halo}>{tail}</text>
                 </g>
               )}
-              {look === 'pills' && rows.map((r, j) => {
+              {look !== 'badges' && rows.map((r, j) => {
                 const y = box.y0 + j * (PILL + 2);
                 const col = COL[r.g];
                 return (

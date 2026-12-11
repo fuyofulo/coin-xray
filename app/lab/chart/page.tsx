@@ -13,8 +13,8 @@ const SKIN_KEYS = Object.keys(SKINS) as SkinKey[];
 const CROWD = crowdedExample();
 
 const OPTIONS: { look: PriceLook; name: string; what: string }[] = [
-  { look: 'badges', name: 'A \u00b7 Who badges', what: 'The line stays thin; over a minute a group moved it takes that group\u2019s colour. Every burst gets a tag right under the line for a sale, over it for a buy: one round badge per group (L launch buyers, T top 10, D dev, W big wallet) and the burst total in words, sold or bought. Hover a minute for each wallet.' },
-  { look: 'pills', name: 'B \u00b7 Who pills', what: 'Same thin line. Every burst gets one pill per group in plain words, such as \u201cdev sold 3.1%\u201d: filled for a sale and hung under the line, outlined for a buy and standing over it. Hover a minute for each wallet.' },
+  { look: 'pillsHover', name: 'A \u00b7 Pills on hover', what: 'The line stays thin and takes a group\u2019s colour where it moved. Point at (or tap) a coloured stretch and its pills appear: one per group in plain words, such as \u201cdev sold 3.1%\u201d, filled under the line for a sale, outlined over it for a buy. Nothing shows at rest.' },
+  { look: 'pills', name: 'B \u00b7 Pills on hover, biggest always shown', what: 'The same, but the biggest burst of the last 3 hours keeps its pills at rest, so a screenshot or a first glance still says who moved the most.' },
 ];
 
 export default function ChartLab() {
