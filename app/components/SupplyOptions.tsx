@@ -133,13 +133,14 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
   const cells: (Box & { data: Cell; fill: string })[] = [];
   for (const gb of groupBoxes) {
     const g = gb.data;
-    const mine = ws.filter((w) => w.g === g.key);
+    // everyone else is one block: its tracked wallets (ranks 11-20) are too small to label, so they are not drawn apart
+    const mine = g.key === 'rest' ? [] : ws.filter((w) => w.g === g.key);
     const items: Item<Cell>[] = mine.map((w) => ({ v: w.pct, data: { g: g.key, label: w.tag ?? `#${w.rank}`, pct: w.pct, d15m: w.d15m, title: `${short(w.address)} · ${w.pct.toFixed(2)}%` } }));
     const left = g.pct - mine.reduce((a, b) => a + b.pct, 0);
     if (g.key === 'pool') items.push({ v: g.pct, data: { g: 'pool', label: `pool · ${d.meta.dex ?? ''}`, pct: g.pct, d15m: g.d15m, title: 'the pool' } });
     else if (left > 0.05) {
-      const n = g.key === 'rest' ? Math.max(0, holders - ws.length - 1) : g.key === 'launch' ? Math.max(0, (d.xray.chain?.bundle?.wallets ?? 0) - mine.length) : 0;
-      items.push({ v: left, data: { g: g.key, label: g.key === 'rest' ? `${n.toLocaleString('en-US')} other wallets` : `${n} more`, pct: left, d15m: null, many: n, title: `${n} wallets, ${left.toFixed(1)}%` } });
+      const n = g.key === 'rest' ? Math.max(0, holders - ws.filter((w) => w.g !== 'rest').length - 1) : g.key === 'launch' ? Math.max(0, (d.xray.chain?.bundle?.wallets ?? 0) - mine.length) : 0;
+      items.push({ v: left, data: { g: g.key, label: g.key === 'rest' ? `${n.toLocaleString('en-US')} wallets` : `${n} more`, pct: left, d15m: null, many: n, title: `${n} wallets, ${left.toFixed(1)}%` } });
     }
     let j = 0;
     for (const c of squarify(items, gb)) {
@@ -150,7 +151,7 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
   }
   return (
     <div>
-      <Head title="Who holds" sub="1 box = 1 wallet, area = share" right="Δ 15m" />
+      <Head title="Who holds" sub="area = share of supply" right="Δ 15m" />
       <div style={{ padding: 12 }}>
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Every tracked wallet as a box sized by its share of supply" style={{ display: 'block' }}>
           {cells.map((c, i) => {
