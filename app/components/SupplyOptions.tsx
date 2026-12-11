@@ -3,53 +3,24 @@
 // Wallet treemap for the supply map, with a choice of palette and of thin lines or none between tiles.
 // Shown at /lab/supply; the one the owner picks moves into Terminal.
 
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import type { CoinMeta } from '@/lib/source';
 import type { GroupKey, Xray } from '@/lib/types';
 
 export type Resp = { meta: CoinMeta; xray: Xray };
-export type Palette = { name: string; what: string; c: Record<GroupKey, string> };
+export type Palette = { name: string; what: string; c: Record<GroupKey, string>; pool?: 'hatch' | 'waves' };
 
-// round 5: the owner's pick (mix A, no lines) with a coloured dev in place of white
-const MIX_A: Record<GroupKey, string> = { pool: '#2b3747', launch: '#f2b33d', top: '#ff5d8f', dev: '#eef2f6', rest: '#2fc4a8' };
-export const DEV_OPTIONS: Palette[] = [
-  { name: 'dev lime', what: 'A yellow-green, far enough from the teal of everyone else to read as its own group.', c: { ...MIX_A, dev: '#a3e635' } },
-  { name: 'dev green', what: 'A true green. Shown so you can judge it next to the teal of everyone else.', c: { ...MIX_A, dev: '#4ade80' } },
-  { name: 'dev sky blue', what: 'Not green: a light blue, clear of the teal and the dark pool.', c: { ...MIX_A, dev: '#5ab8ff' } },
-  { name: 'dev violet', what: 'Not green: the violet the top 10 used before it turned pink.', c: { ...MIX_A, dev: '#9d7cff' } },
-];
-
-export const PALETTES: Palette[] = [
-  {
-    name: 'your mix A',
-    what: 'Original colours with the pink top 10 from "warm risk, cool crowd"; everyone else in the original teal.',
-    c: { pool: '#2b3747', launch: '#f2b33d', top: '#ff5d8f', dev: '#eef2f6', rest: '#2fc4a8' },
-  },
-  {
-    name: 'your mix B',
-    what: '"Warm risk, cool crowd" (orange launch buyers, pink top 10, yellow dev) with everyone else in the original teal.',
-    c: { pool: '#2e3540', launch: '#ff9440', top: '#ff5d8f', dev: '#ffe066', rest: '#2fc4a8' },
-  },
-  {
-    name: 'original',
-    what: 'Today’s colours, solid fills (no dots).',
-    c: { pool: '#2b3747', launch: '#f2b33d', top: '#9d7cff', dev: '#eef2f6', rest: '#2fc4a8' },
-  },
-  {
-    name: 'quiet crowd',
-    what: 'Pool and everyone else go dark and calm; launch buyers, top 10 and dev stay bright, so the eye lands on the wallets that can move the price.',
-    c: { pool: '#262c33', launch: '#f2b33d', top: '#b48cff', dev: '#f4f6f8', rest: '#2d5873' },
-  },
-  {
-    name: 'warm risk, cool crowd',
-    what: 'Concentrated holders in warm colours (orange, pink, yellow), the crowd in blue, the pool grey.',
-    c: { pool: '#2e3540', launch: '#ff9440', top: '#ff5d8f', dev: '#ffe066', rest: '#3d6fc4' },
-  },
-  {
-    name: 'colour-blind safe',
-    what: 'Okabe–Ito colours, which stay distinct for the common kinds of colour blindness.',
-    c: { pool: '#3a424d', launch: '#e69f00', top: '#cc79a7', dev: '#f0e442', rest: '#0072b2' },
-  },
+// locked 11 Dec (owner): original colours, pink top 10, lime dev, original teal everyone else, no lines
+export const LOCKED: Palette = {
+  name: 'locked', what: 'mix A, lime dev, no lines',
+  c: { pool: '#2b3747', launch: '#f2b33d', top: '#ff5d8f', dev: '#a3e635', rest: '#2fc4a8' },
+};
+// round 6: the pool read as empty dark space; two colours and two patterns (lines lighter than the base, never darker)
+export const POOL_OPTIONS: Palette[] = [
+  { name: 'pool steel blue', what: 'A solid mid blue: clearly a filled block, cooler than the teal of everyone else.', c: { ...LOCKED.c, pool: '#3d6b9e' } },
+  { name: 'pool light grey', what: 'A solid light grey-blue: neutral, so the coloured holder groups stay the loudest.', c: { ...LOCKED.c, pool: '#a9b8c9' } },
+  { name: 'pool hatched', what: 'The dark pool with light diagonal hatching, the usual mark for a reserve rather than a holder.', c: LOCKED.c, pool: 'hatch' },
+  { name: 'pool waves', what: 'The dark pool with light wave lines: liquidity, read as water.', c: LOCKED.c, pool: 'waves' },
 ];
 
 const LABEL: Record<GroupKey, string> = { pool: 'pool', launch: 'launch buyers', top: 'top 10', dev: 'dev', rest: 'everyone else' };
@@ -203,9 +174,10 @@ const CARD_W = 272;
 // rough card height, to keep it inside the panel
 const cardH = (c: Card) => 44 + (c.sub ? 16 : 0) + c.rows.length * 18 + (c.note ? 16 + Math.ceil(c.note.length / 40) * 16 : 0) + (c.foot ? 30 : 0);
 
-export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; palette?: Palette; lines?: boolean }) {
+export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palette?: Palette; lines?: boolean }) {
   const [hov, setHov] = useState<Hover | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const pid = `pool-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const C = palette.c;
   const gs = groupsOf(d.xray);
   const ws = walletsOf(d.xray);
@@ -245,6 +217,15 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
       <Head title="Who holds" sub="area = share of supply · hover for details" right="Δ 15m" />
       <div ref={box} style={{ padding: 12, position: 'relative' }} onPointerLeave={() => setHov(null)}>
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Every tracked wallet as a box sized by its share of supply" style={{ display: 'block' }}>
+          {palette.pool && (
+            <defs>
+              <pattern id={pid} patternUnits="userSpaceOnUse" {...(palette.pool === 'hatch' ? { width: 7, height: 7, patternTransform: 'rotate(45)' } : { width: 24, height: 10 })}>
+                {palette.pool === 'hatch'
+                  ? <line x1={0} y1={0} x2={0} y2={7} stroke={mix(C.pool, '#ffffff', 0.22)} strokeWidth={1.5} />
+                  : <path d="M0 5 Q6 1.5 12 5 T24 5" fill="none" stroke={mix(C.pool, '#ffffff', 0.25)} strokeWidth={1} />}
+              </pattern>
+            </defs>
+          )}
           {cells.map((c, i) => {
             const k = c.data;
             const light = isLight(c.fill);
@@ -254,6 +235,7 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
               <g key={i} onPointerMove={point(i)} onPointerDown={point(i)} style={{ cursor: 'default' }}>
                 <rect x={c.x} y={c.y} width={c.w} height={c.h} fill={c.fill}
                   stroke={lines ? shade(c.fill, 0.3) : undefined} strokeWidth={lines ? 0.75 : undefined} />
+                {palette.pool && k.kind === 'pool' && <rect x={c.x} y={c.y} width={c.w} height={c.h} fill={`url(#${pid})`} />}
                 {!big && c.w > 64 && c.h >= 15 && <text x={c.x + 6} y={c.y + c.h / 2 + 3.5} fill={ink} fontSize={10}>{k.label} <tspan fontWeight={700}>{k.pct.toFixed(2)}%</tspan></text>}
                 {big && <text x={c.x + 6} y={c.y + 14} fill={ink} fontSize={10} opacity={0.8}>{k.label}</text>}
                 {big && <text x={c.x + 6} y={c.y + 28} fill={ink} fontSize={12} fontWeight={700}>{pctTxt(k.pct)}</text>}
@@ -290,7 +272,7 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
           </div>
         )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, color: 'var(--mute)', fontSize: 10.5 }}>
-          {ORDER.map((k) => <span key={k}><span style={{ display: 'inline-block', width: 8, height: 8, background: C[k], marginRight: 5 }} />{LABEL[k]}</span>)}
+          {ORDER.map((k) => <span key={k}>{k === 'pool' && palette.pool ? <svg width={8} height={8} style={{ marginRight: 5, verticalAlign: 'baseline' }}><rect width={8} height={8} fill={C.pool} /><rect width={8} height={8} fill={`url(#${pid})`} /></svg> : <span style={{ display: 'inline-block', width: 8, height: 8, background: C[k], marginRight: 5 }} />}{LABEL[k]}</span>)}
         </div>
       </div>
     </div>
