@@ -13,9 +13,8 @@ const SKIN_KEYS = Object.keys(SKINS) as SkinKey[];
 const CROWD = crowdedExample();
 
 const OPTIONS: { look: PriceLook; name: string; what: string }[] = [
-  { look: 'paint', name: 'A · Painted line', what: 'The price line itself turns colour where big wallets moved: over that minute it is drawn thick in the group\u2019s colour, and when several groups moved in the same minute their colours sit side by side along the line. The biggest bursts get their total, red for sold and blue for bought. No names on the chart: the colours match the legend.' },
-  { look: 'lanes', name: 'B · Who lanes', what: 'One thin row per group under the price, on the same time axis. A sale hangs down from the row, a buy stands up; height is the share of supply. Each row ends with that group’s total sold (red) and bought (blue) in the last 3 hours, in % of supply. Bar height grows with the share.' },
-  { look: 'whovol', name: 'C · Who volume', what: 'The volume bars say who. Buys go up, sales go down. The big wallets’ part of each bar is in their group’s colour from the middle out; everyone else is plain grey past it.' },
+  { look: 'badges', name: 'A \u00b7 Who badges', what: 'The line stays thin; over a minute a group moved it takes that group\u2019s colour. Every burst gets a tag right under the line for a sale, over it for a buy: one round badge per group (L launch buyers, T top 10, D dev, W big wallet) and the burst total in words, sold or bought. Hover a minute for each wallet.' },
+  { look: 'pills', name: 'B \u00b7 Who pills', what: 'Same thin line. Every burst gets one pill per group in plain words, such as \u201cdev sold 3.1%\u201d: filled for a sale and hung under the line, outlined for a buy and standing over it. Hover a minute for each wallet.' },
 ];
 
 export default function ChartLab() {
@@ -24,7 +23,7 @@ export default function ChartLab() {
   useEffect(() => { fetch('/api/xray/demo').then((r) => r.json()).then(setD); }, []);
   return (
     <div className={x.page} style={{ padding: 16 }}>
-      <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Price chart · who moved, three ways</div>
+      <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Price chart · who moved, named</div>
       <div style={{ color: 'var(--mute)', marginTop: 4, maxWidth: 780, lineHeight: 1.5 }}>
         A big move is one wallet buying or selling at least 0.5% of supply within a minute. Real dumps come in bursts: several groups inside the same minute or two. Each option below shows the made-up packed coin at full and at phone width, then the demo coin. Hover, or click a chart and use the arrow keys, to see each wallet in a minute.
       </div>

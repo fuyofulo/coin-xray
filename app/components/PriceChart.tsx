@@ -11,7 +11,7 @@ import { LOCKED } from './SupplyOptions';
 import x from './x.module.css';
 import { fitStems, type Box } from '@/lib/stemLayout';
 
-export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol';
+export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol' | 'badges' | 'pills';
 export type SkinKey = 'ink' | 'navy' | 'graphite' | 'paper';
 
 type Skin = { name: string; bg: string; head: string; line: string; grid: string; axis: string; text: string; bright: string; price: string; buy: string; sell: string; tip: string; onChip: string };
@@ -26,6 +26,7 @@ const COL = LOCKED.c;
 // who, in the words a chip or a label uses; 'rest' here is one wallet outside the insider groups
 const WHO: Record<GroupKey, string> = { pool: 'pool', launch: 'launch buyers', top: 'top 10', dev: 'dev', rest: 'big wallet' };
 const LEGEND: GroupKey[] = ['launch', 'top', 'dev', 'rest'];
+const LETTER: Record<GroupKey, string> = { pool: 'P', launch: 'L', top: 'T', dev: 'D', rest: 'W' };
 
 const L = 10, R = 70;
 const PH = 236;
@@ -180,7 +181,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
       },
     };
   }) : null;
-  const pad = stemFit?.pad ?? { lo: 0.08, hi: 0.08 };
+  const pad = stemFit?.pad ?? (look === 'badges' || look === 'pills' ? { lo: 0.3, hi: 0.2 } : { lo: 0.08, hi: 0.08 });
   lo = Math.max(0, lo0 - span * pad.lo);
   hi = hi0 + span * pad.hi;
   const py = scale(pad);
@@ -388,6 +389,116 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     );
   }
 
+  if (look === 'badges' || look === 'pills') {
+    // the line keeps its width; over a minute a group moved it simply takes that group's colour.
+    // Each burst (one side, moves no more than 2 minutes apart) gets a tag that names who and says
+    // sold or bought: letter badges + total (badges), or one worded pill per group (pills).
+    const full = linePath(xs, closes);
+    const byMin = new Map<number, GroupKey[]>();
+    for (const e of raw) { const gs = byMin.get(e.i) ?? []; if (!gs.includes(e.g)) gs.push(e.g); byMin.set(e.i, gs); }
+    const bands: { k: string; x0: number; x1: number; col: string }[] = [];
+    for (const [i, gs] of byMin) {
+      gs.sort((a, b) => LEGEND.indexOf(a) - LEGEND.indexOf(b));
+      const pw = Math.max(bw / gs.length, 3);
+      let x0 = xi(i) - bw / 2 - (pw * gs.length) / 2;
+      gs.forEach((g) => { bands.push({ k: `${i}${g}`, x0, x1: x0 + pw, col: COL[g] }); x0 += pw; });
+    }
+    type Burst = { side: 'buy' | 'sell'; i0: number; i1: number; tot: number; peak: number; peakPct: number; by: Map<GroupKey, number> };
+    const bursts: Burst[] = [];
+    for (const e of [...raw].sort((a, b) => a.i - b.i)) {
+      let b = [...bursts].reverse().find((o) => o.side === e.side && e.i - o.i1 <= 2);
+      if (!b) { b = { side: e.side, i0: e.i, i1: e.i, tot: 0, peak: e.i, peakPct: 0, by: new Map() }; bursts.push(b); }
+      b.i1 = e.i; b.tot += e.pct;
+      b.by.set(e.g, (b.by.get(e.g) ?? 0) + e.pct);
+      if (e.pct > b.peakPct) { b.peakPct = e.pct; b.peak = e.i; }
+    }
+    if (showAth) placed.push({ x0: L + 4, x1: L + 4 + athW(`ath ${usd(ath!)}`), y0: py(ath!) - 14, y1: py(ath!) - 1 });
+    const PILL = 15, BADGE = 13;
+    const lineHit = (bx: Box) => closes.some((y, i) => xs[i] > bx.x0 - 3 && xs[i] < bx.x1 + 3 && y > bx.y0 - 3 && y < bx.y1 + 3);
+    const tags = [...bursts].sort((a, b) => b.tot - a.tot).map((b) => {
+      const items = [...b.by].sort((p, q) => q[1] - p[1]);
+      const verb = b.side === 'sell' ? 'sold' : 'bought';
+      const rows = look === 'pills'
+        ? items.map(([g, p]) => ({ g, text: `${WHO[g]} ${verb} ${pc(p)}` }))
+        : [];
+      const tail = `${verb} ${pc(b.tot)}`;
+      const W = look === 'pills' ? Math.max(...rows.map((r) => r.text.length * CW * 0.94 + 12)) : items.length * (BADGE + 2) + 3 + tail.length * CW;
+      const Hh = look === 'pills' ? rows.length * (PILL + 2) - 2 : BADGE;
+      const span = closes.slice(Math.max(0, b.i0 - 1), b.i1 + 1);
+      const yLine = b.side === 'sell' ? Math.max(...span) : Math.min(...span);
+      const ax = xi(b.peak) - bw / 2;
+      let box: Box | null = null;
+      for (const dy of [9, 22, 36, 52, 70, 90]) {
+        for (const dx of [0, -(W / 2 + 8), W / 2 + 8, -(W + 16), W + 16]) {
+          const x0 = Math.min(w - R - 4 - W, Math.max(L + 2, ax - W / 2 + dx));
+          const y0 = b.side === 'sell' ? yLine + dy : yLine - dy - Hh;
+          const c: Box = { x0, x1: x0 + W, y0, y1: y0 + Hh };
+          if (c.y0 < 2 || c.y1 > lowTop - 2) continue;
+          if (placed.some((o) => hits(o, c)) || lineHit(c)) continue;
+          box = c;
+          break;
+        }
+        if (box) break;
+      }
+      if (box) placed.push(box);
+      return { b, items, rows, tail, box, ax, yLine };
+    });
+    priceLine = (
+      <g>
+        <defs>
+          {bands.map((b) => <clipPath key={b.k} id={`${uid}q${b.k}`}><rect x={b.x0} y={priceTop - 30} width={b.x1 - b.x0} height={PH + 60} /></clipPath>)}
+        </defs>
+        <path d={full} fill="none" stroke={S.price} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
+        {bands.map((b) => <path key={b.k} d={full} clipPath={`url(#${uid}q${b.k})`} fill="none" stroke={b.col} strokeWidth={1.75} strokeLinejoin="round" />)}
+      </g>
+    );
+    marksLayer = (
+      <g>
+        {/* connectors first, so no tag ever sits under another tag's line */}
+        {tags.map(({ b, box, ax, yLine }) => {
+          if (!box) return null;
+          const sold = b.side === 'sell';
+          const cx = Math.min(box.x1 - 4, Math.max(box.x0 + 4, ax));
+          const y2 = sold ? box.y0 - 1 : box.y1 + 1;
+          const y1 = sold ? yLine + 3 : yLine - 3;
+          return Math.abs(y2 - y1) > 3 ? <line key={`c${b.i0}${b.side}`} x1={ax} y1={y1} x2={cx} y2={y2} stroke={S.axis} strokeWidth={1} /> : null;
+        })}
+        {tags.map(({ b, items, rows, tail, box }) => {
+          if (!box) return null;
+          const sold = b.side === 'sell';
+          return (
+            <g key={`k${b.i0}${b.side}`}>
+              {look === 'badges' && (
+                <g>
+                  {items.map(([g], j) => {
+                    const bx = box.x0 + j * (BADGE + 2) + BADGE / 2, by = box.y0 + BADGE / 2;
+                    return (
+                      <g key={g}>
+                        <circle cx={bx} cy={by} r={BADGE / 2} fill={COL[g]} />
+                        <text x={bx} y={by + 3.2} textAnchor="middle" fontSize={8.5} fontWeight={800} fill={S.onChip}>{LETTER[g]}</text>
+                      </g>
+                    );
+                  })}
+                  <text x={box.x0 + items.length * (BADGE + 2) + 3} y={box.y0 + 10} fontSize={10} fontWeight={700} fill={sideCol(b.side)} {...halo}>{tail}</text>
+                </g>
+              )}
+              {look === 'pills' && rows.map((r, j) => {
+                const y = box.y0 + j * (PILL + 2);
+                const col = COL[r.g];
+                return (
+                  <g key={j}>
+                    <rect x={box.x0} y={y} width={box.x1 - box.x0} height={PILL} rx={3} fill={sold ? col : S.bg} stroke={col} strokeWidth={1.25} />
+                    <text x={box.x0 + 6} y={y + 10.8} fontSize={9.5} fontWeight={700} fill={sold ? S.onChip : S.bright}>{r.text}</text>
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
   // ---- the strip under the price: volume, or (tape) big-wallet buys up and sales down
   let lowLayer: ReactNode;
   if (look === 'tape') {
@@ -531,7 +642,9 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
           <LookKey look={look} S={S} />
           {LEGEND.map((g) => (
             <span key={g} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ width: 9, height: 9, background: COL[g], display: 'inline-block', borderRadius: 2 }} />{WHO[g]}
+              {look === 'badges'
+                ? <span style={{ width: 13, height: 13, background: COL[g], borderRadius: 7, display: 'inline-grid', placeItems: 'center', color: S.onChip, fontSize: 8.5, fontWeight: 800, letterSpacing: 0 }}>{LETTER[g]}</span>
+                : <span style={{ width: 9, height: 9, background: COL[g], display: 'inline-block', borderRadius: 2 }} />}{WHO[g]}
             </span>
           ))}
         </span>
