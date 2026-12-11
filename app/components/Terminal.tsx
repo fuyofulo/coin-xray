@@ -1,13 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import {
-  CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart, createSeriesMarkers,
-  type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
-} from 'lightweight-charts';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import type { CoinMeta } from '@/lib/source';
-import type { ChainSignals, FeedRow, HolderRow, Minute, Mark, Xray } from '@/lib/types';
+import type { ChainSignals, FeedRow, HolderRow, Xray } from '@/lib/types';
 import { PasteBox } from './PasteBox';
+import { PriceChart } from './PriceChart';
 import { Treemap } from './SupplyOptions';
 import x from './x.module.css';
 
@@ -55,7 +53,7 @@ export function Terminal({ coin }: { coin: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [min, setMin] = useState(0);
   const [lastOk, setLastOk] = useState(0);
-  const [, tick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let stop = false;
@@ -77,7 +75,7 @@ export function Terminal({ coin }: { coin: string }) {
   }, [coin, min]);
 
   useEffect(() => {
-    const i = setInterval(() => tick((n) => n + 1), 1000);
+    const i = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(i);
   }, []);
 
@@ -86,12 +84,12 @@ export function Terminal({ coin }: { coin: string }) {
     if (sym) document.title = `$${sym} · Coin X-ray`;
   }, [sym]);
 
-  const fresh = lastOk > 0 && Date.now() - lastOk < POLL_MS * 4;
+  const fresh = lastOk > 0 && now - lastOk < POLL_MS * 4;
 
   return (
     <div className={x.page}>
       <header className={x.bar}>
-        <a href="/" className={x.logo}>X-RAY<i>_</i></a>
+        <Link href="/" className={x.logo}>X-RAY<i>_</i></Link>
         <PasteBox initial={coin} />
         <div className={x.badges}>
           {data && (data.meta.example
@@ -110,7 +108,6 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
   const { meta, xray } = d;
   const s = xray.stats;
   const holdersLocked = meta.gated.includes('holders');
-  const historyLocked = meta.gated.includes('history');
   const fromAth = s.mcap != null && s.ath ? (s.mcap / s.ath - 1) * 100 : null;
   const stats: { k: string; v: string; d?: string; dc?: string }[] = [
     { k: 'mcap', v: usd(s.mcap), d: s.mcapChange5mPct == null ? '' : `${sgn(s.mcapChange5mPct)}% 5m`, dc: dcol(s.mcapChange5mPct) },
@@ -145,17 +142,11 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
       </section>
 
       <main className={x.grid}>
-        <section className={`${x.p} ${x.s6}`}>
-          <div className={x.ph}>
-            <b>MCAP</b><span>1m · last {xray.minutes.length >= 60 ? `${Math.round(xray.minutes.length / 60)}h` : `${xray.minutes.length}m`}</span>
-            <span className={x.right}>
-              <span><span className={x.dot} style={{ background: 'var(--buy)' }} />more buys</span>
-              <span><span className={x.dot} style={{ background: 'var(--sell)' }} />more sells</span>
-              <span><span className={x.dot} style={{ background: 'var(--mark)' }} />tracked sale</span>
-            </span>
-          </div>
-          <Chart minutes={xray.minutes} marks={xray.marks} since={historyLocked ? s.firstTrade : null} ath={s.ath} />
-        </section>
+        <div className={x.s6} style={{ minWidth: 0 }}>
+          {xray.minutes.length > 0
+            ? <PriceChart minutes={xray.minutes} marks={xray.marks} buyMarks={xray.buyMarks ?? []} ath={s.ath} look="volcol" skin="graphite" />
+            : <section className={x.p}><div className={x.empty}>No trades yet.</div></section>}
+        </div>
 
         <section className={`${x.p} ${x.s6}`}>
           <Treemap d={d} />
@@ -222,77 +213,6 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
         </footer>
       </main>
     </>
-  );
-}
-
-// ---- chart: TradingView Lightweight Charts, fed with our own minutes --------
-// Lightweight Charts draws in UTC; shifting each time by the local offset makes its axis read local time.
-// sales this big get their label on the chart; smaller ones show the arrow alone (the feed has the detail)
-const MARK_TEXT_PCT = 1.5;
-const localSec = (t: number) => Math.floor((t - new Date(t).getTimezoneOffset() * 60e3) / 1000) as UTCTimestamp;
-
-function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[]; since: number | null; ath: number | null }) {
-  const box = useRef<HTMLDivElement>(null);
-  const api = useRef<{ chart: IChartApi; candles: ISeriesApi<'Candlestick'>; vol: ISeriesApi<'Histogram'>; markers: ISeriesMarkersPluginApi<Time>; ath: IPriceLine | null; fitted: boolean } | null>(null);
-
-  useEffect(() => {
-    if (!box.current) return;
-    const chart = createChart(box.current, {
-      autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#6b7686',
-        fontFamily: getComputedStyle(box.current).fontFamily || 'ui-monospace, monospace', fontSize: 11, attributionLogo: true,
-        panes: { separatorColor: '#19202a', separatorHoverColor: '#222b37', enableResize: false },
-      },
-      grid: { vertLines: { visible: false }, horzLines: { color: '#141a22' } },
-      rightPriceScale: { borderColor: '#19202a', scaleMargins: { top: 0.1, bottom: 0.06 } },
-      timeScale: { borderColor: '#19202a', timeVisible: true, secondsVisible: false, rightOffset: 3, barSpacing: 7 },
-      // the wheel and vertical swipes scroll the page, not the chart; drag pans, pinch zooms
-      handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: '#566170', labelBackgroundColor: '#222b37' }, horzLine: { color: '#566170', labelBackgroundColor: '#222b37' } },
-      localization: { priceFormatter: (v: number) => usd(v) },
-    });
-    const candles = chart.addSeries(CandlestickSeries, {
-      upColor: '#3da5ff', downColor: '#ff6b4a', borderVisible: false, wickUpColor: '#3da5ff', wickDownColor: '#ff6b4a',
-      priceFormat: { type: 'custom', formatter: (v: number) => usd(v), minMove: 1 },
-    });
-    // volume in its own pane under the candles, with its own scale
-    const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: 'custom', formatter: (v: number) => usd(v) }, lastValueVisible: false, priceLineVisible: false }, 1);
-    vol.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0 } });
-    chart.panes()[0].setStretchFactor(0.78);
-    chart.panes()[1].setStretchFactor(0.22);
-    api.current = { chart, candles, vol, markers: createSeriesMarkers(candles, []), ath: null, fitted: false };
-    return () => { chart.remove(); api.current = null; };
-  }, []);
-
-  useEffect(() => {
-    const a = api.current;
-    if (!a || !minutes.length) return;
-    a.candles.setData(minutes.map((m) => ({ time: localSec(m.t), open: m.open, high: m.high, low: m.low, close: m.mcap })));
-    a.vol.setData(minutes.map((m) => ({
-      time: localSec(m.t),
-      value: m.buyUsd + m.sellUsd,
-      color: m.buyUsd >= m.sellUsd ? 'rgba(61,165,255,0.45)' : 'rgba(255,107,74,0.45)',
-    })));
-    const first = minutes[0].t, last = minutes[minutes.length - 1].t;
-    const mk: SeriesMarker<Time>[] = marks
-      .filter((m) => m.t >= first && m.t <= last)
-      .map((m) => ({ time: localSec(m.t), position: 'aboveBar', shape: 'arrowDown', color: '#f2b33d', text: m.pct >= MARK_TEXT_PCT ? m.label : '' }));
-    if (since != null && since > first && since <= last) {
-      mk.push({ time: localSec(Math.floor(since / 60e3) * 60e3), position: 'belowBar', shape: 'arrowUp', color: '#566170', text: 'trades seen from here' });
-    }
-    a.markers.setMarkers(mk.sort((p, q) => (p.time as number) - (q.time as number)));
-    if (a.ath) a.candles.removePriceLine(a.ath);
-    a.ath = ath ? a.candles.createPriceLine({ price: ath, color: '#566170', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: 'ath' }) : null;
-    if (!a.fitted) { a.chart.timeScale().fitContent(); a.fitted = true; }
-  }, [minutes, marks, since, ath]);
-
-  return (
-    <div className={x.chart}>
-      <div ref={box} className={x.chartBox} role="img" aria-label="Market cap per minute as candles, with volume and tracked sales" />
-      {minutes.length < 1 && <div className={x.empty}>No trades yet.</div>}
-    </div>
   );
 }
 
