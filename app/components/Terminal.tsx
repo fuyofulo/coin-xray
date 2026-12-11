@@ -147,7 +147,7 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
         <div className={x.top}>
         <div style={{ minWidth: 0 }}>
           {xray.minutes.length > 0
-            ? <PriceChart minutes={xray.minutes} marks={xray.marks} buyMarks={xray.buyMarks ?? []} ath={s.ath} priceH={265} onHover={setAt} />
+            ? <PriceChart minutes={xray.minutes} marks={xray.marks} buyMarks={xray.buyMarks ?? []} ath={s.ath} priceH={273} onHover={setAt} />
             : <section className={x.p}><div className={x.empty}>No trades yet.</div></section>}
         </div>
 

@@ -89,7 +89,7 @@ function walletsOf(x: Xray, at: number | null): Wal[] {
 }
 
 const Head = ({ title, sub, right }: { title: string; sub?: string; right?: string }) => (
-  <div style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '7px 12px', borderBottom: '1px solid var(--line)', fontSize: 10.5, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--mute)', fontWeight: 600 }}>
+  <div style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '4px 12px', minHeight: 'var(--head-h, 36px)', boxSizing: 'border-box', borderBottom: '1px solid var(--line)', fontSize: 10.5, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--mute)', fontWeight: 600 }}>
     <b style={{ color: 'var(--text)', fontWeight: 600 }}>{title}</b>
     {sub && <span>{sub}</span>}
     {right && <span style={{ marginLeft: 'auto' }}>{right}</span>}

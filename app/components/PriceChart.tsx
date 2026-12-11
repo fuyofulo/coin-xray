@@ -251,7 +251,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, skin = 'graphite', t
 
   return (
     <section style={{ background: S.bg, border: `1px solid ${S.line}`, color: S.text }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '8px 12px', background: S.head, borderBottom: `1px solid ${S.line}`, fontSize: 10.5, letterSpacing: '.12em', textTransform: 'uppercase', fontWeight: 600, color: S.axis }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '4px 12px', minHeight: 'var(--head-h, 36px)', boxSizing: 'border-box', background: S.head, borderBottom: `1px solid ${S.line}`, fontSize: 10.5, letterSpacing: '.12em', textTransform: 'uppercase', fontWeight: 600, color: S.axis }}>
         <b style={{ color: S.bright }}>{title}</b>
         <span>{zoomed ? `${hm(minutes[i0].t)}–${hm(minutes[i1].t)} · ${dur(k)}` : `1m · last ${dur(n)}`}</span>
         <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>

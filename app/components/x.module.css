@@ -36,7 +36,7 @@
 @media (max-width: 1000px) { .s6, .s7, .s5 { grid-column: span 12; } }
 
 .p { background: var(--panel); border: 1px solid var(--line); min-width: 0; display: flex; flex-direction: column; }
-.ph { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); font-weight: 600; }
+.ph { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 4px 12px; min-height: var(--head-h); box-sizing: border-box; border-bottom: 1px solid var(--line); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); font-weight: 600; }
 .ph b { color: var(--text); font-weight: 600; }
 .ph .right { margin-left: auto; display: flex; gap: 12px; align-items: center; }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 4px; }

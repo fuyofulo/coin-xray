@@ -1,6 +1,7 @@
 :root {
   /* warm graphite, the price chart's skin, across the whole page */
   --bg: #100f0d;
+  --head-h: 36px; /* every panel header, so side-by-side headers line up */
   --bar: #1a1916;
   --panel: #151412;
   --line: #2a2824;
