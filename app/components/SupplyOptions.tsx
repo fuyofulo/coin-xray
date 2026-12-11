@@ -3,6 +3,7 @@
 // Wallet treemap for the supply map, with a choice of palette and of thin lines or none between tiles.
 // Shown at /lab/supply; the one the owner picks moves into Terminal.
 
+import { Fragment, useRef, useState } from 'react';
 import type { CoinMeta } from '@/lib/source';
 import type { GroupKey, Xray } from '@/lib/types';
 
@@ -10,6 +11,16 @@ export type Resp = { meta: CoinMeta; xray: Xray };
 export type Palette = { name: string; what: string; c: Record<GroupKey, string> };
 
 export const PALETTES: Palette[] = [
+  {
+    name: 'your mix A',
+    what: 'Original colours with the pink top 10 from "warm risk, cool crowd"; everyone else in the original teal.',
+    c: { pool: '#2b3747', launch: '#f2b33d', top: '#ff5d8f', dev: '#eef2f6', rest: '#2fc4a8' },
+  },
+  {
+    name: 'your mix B',
+    what: '"Warm risk, cool crowd" (orange launch buyers, pink top 10, yellow dev) with everyone else in the original teal.',
+    c: { pool: '#2e3540', launch: '#ff9440', top: '#ff5d8f', dev: '#ffe066', rest: '#2fc4a8' },
+  },
   {
     name: 'original',
     what: 'Today’s colours, solid fills (no dots).',
@@ -36,7 +47,7 @@ const LABEL: Record<GroupKey, string> = { pool: 'pool', launch: 'launch buyers',
 const ORDER: GroupKey[] = ['pool', 'launch', 'top', 'dev', 'rest'];
 const W = 496; // drawing width inside a ~520 px panel
 
-type Wal = { rank: number; address: string; pct: number; tag: string | null; d15m: number | null; g: GroupKey };
+type Wal = { rank: number; address: string; pct: number; tag: string | null; d5m: number | null; d15m: number | null; g: GroupKey };
 
 const sgn = (v: number, dp = 1) => `${v > 0 ? '+' : ''}${v.toFixed(dp)}`;
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -65,7 +76,7 @@ function groupsOf(x: Xray) {
 function walletsOf(x: Xray): Wal[] {
   const top = x.chain?.top ?? [];
   return top.map((h) => ({
-    rank: h.rank, address: h.address, pct: h.pct, tag: h.tag, d15m: h.d15m,
+    rank: h.rank, address: h.address, pct: h.pct, tag: h.tag, d5m: h.d5m, d15m: h.d15m,
     g: h.tag === 'BUNDLE' ? 'launch' : h.tag === 'DEV' ? 'dev' : h.rank <= 10 ? 'top' : 'rest',
   }));
 }
@@ -117,13 +128,75 @@ function squarify<T>(items: Item<T>[], r: Box): (Box & { data: T })[] {
   return out;
 }
 
-type Cell = { g: GroupKey; label: string; pct: number; d15m: number | null; many?: number; title: string };
+type Kind = 'wallet' | 'pool' | 'many';
+type Cell = { g: GroupKey; kind: Kind; label: string; pct: number; d5m: number | null; d15m: number | null; many?: number; w?: Wal };
+type Row = [string, string, ('up' | 'down')?];
+type Card = { title: string; sub?: string; rows: Row[]; note?: string; foot?: string };
 
 // no lines: wallets inside one group get lighter tints of the group colour (never darker),
 // so neighbours (placed one after another) differ while every tile reads as its group
 const TINTS = [0, 0.12, 0.22, 0.06, 0.17];
 
+const pctTxt = (v: number) => `${v.toFixed(v >= 10 ? 1 : 2)}%`;
+// a change in share of supply, as a row value with its direction
+function chg(v: number | null | undefined): [string, ('up' | 'down')?] {
+  if (v == null) return ['not watched yet'];
+  if (Math.abs(v) < 0.005) return ['no change'];
+  return [`${sgn(v, 2)}%`, v > 0 ? 'up' : 'down'];
+}
+function ago(ms: number) {
+  const m = Math.round(ms / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`;
+}
+const GROUP_NAME: Record<GroupKey, string> = { pool: 'Liquidity pool', launch: 'Launch buyer', top: 'Top-10 holder', dev: 'Dev wallet', rest: 'Everyone else' };
+
+// what the hover card says about one tile
+function cardFor(k: Cell, d: Resp, now: number): Card {
+  const x = d.xray, ch = x.chain;
+  const grp = x.groups.find((g) => g.key === k.g);
+  const foot = grp && k.g !== 'dev' && k.g !== 'pool' && k.g !== 'rest' ? `all ${LABEL[k.g]}: ${pctTxt(grp.pct)}, ${chg(grp.d15m)[0]} in 15 min` : undefined;
+  if (k.kind === 'pool') {
+    return {
+      title: GROUP_NAME.pool, sub: d.meta.dex ?? undefined,
+      rows: [['holds', pctTxt(k.pct)], ['last 5 min', ...chg(k.d5m)], ['last 15 min', ...chg(k.d15m)]],
+      note: 'Coins waiting to be bought. Falling means buyers are taking coins out of the pool; rising means holders are selling into it.',
+    };
+  }
+  if (k.kind === 'many' && k.g === 'rest') {
+    const small = (ch?.top ?? []).filter((h) => h.rank > 10 && !h.tag).sort((a, b) => b.pct - a.pct)[0];
+    const rows: Row[] = [['wallets', (k.many ?? 0).toLocaleString('en-US')], ['hold', pctTxt(k.pct)], ['last 5 min', ...chg(k.d5m)], ['last 15 min', ...chg(k.d15m)]];
+    if (x.stats.holdersDelta15m != null) rows.push(['new holders, 15 min', sgn(x.stats.holdersDelta15m, 0)]);
+    if (small) rows.push(['largest of them', pctTxt(small.pct)]);
+    return { title: GROUP_NAME.rest, sub: 'not launch buyers, not top 10, not the dev', rows, note: 'Every other wallet, too small to show one by one.' };
+  }
+  if (k.kind === 'many') {
+    return {
+      title: `${k.many} more launch buyers`, rows: [['hold', pctTxt(k.pct)]],
+      note: 'Wallets that got the coin in its first seconds, each too small to show apart.', foot,
+    };
+  }
+  const w = k.w!;
+  const rows: Row[] = [['holds', pctTxt(w.pct)], ['rank', `#${w.rank} of ${(x.stats.holders ?? 0).toLocaleString('en-US')}`], ['last 5 min', ...chg(w.d5m)], ['last 15 min', ...chg(w.d15m)]];
+  if (k.g === 'launch' && ch?.launch.state === 'ready') {
+    const lw = ch.launch.launch.wallets.find((l) => l.owner === w.address);
+    if (lw) rows.push(['got at launch', pctTxt(lw.boughtPct)], ['still holds', `${Math.round((100 * w.pct) / lw.boughtPct)}% of that`]);
+  }
+  if (k.g === 'dev' && ch?.dev?.boughtPct) rows.push(['bought at launch', pctTxt(ch.dev.boughtPct)], ['still holds', `${Math.round((100 * w.pct) / ch.dev.boughtPct)}% of that`]);
+  if (ch?.biggest?.address === w.address && ch.biggest.dropIfSoldPct != null) rows.push(['price if it sold all', `about −${Math.round(ch.biggest.dropIfSoldPct)}%`, 'down']);
+  const mv = ch?.moves.find((m) => m.address === w.address);
+  if (mv) rows.push(['last move', `${mv.how} ${Math.abs(mv.deltaPct).toFixed(2)}%, ${ago(now - mv.t)}`, mv.deltaPct < 0 ? 'down' : 'up']);
+  const title = w.tag === 'BUNDLE' ? `${GROUP_NAME.launch} (bundle)` : k.g === 'dev' ? GROUP_NAME.dev : GROUP_NAME[k.g];
+  return { title, sub: short(w.address), rows, foot };
+}
+
+type Hover = { i: number; x: number; y: number; bw: number; bh: number; now: number };
+const CARD_W = 272;
+// rough card height, to keep it inside the panel
+const cardH = (c: Card) => 44 + (c.sub ? 16 : 0) + c.rows.length * 18 + (c.note ? 16 + Math.ceil(c.note.length / 40) * 16 : 0) + (c.foot ? 30 : 0);
+
 export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; palette?: Palette; lines?: boolean }) {
+  const [hov, setHov] = useState<Hover | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const C = palette.c;
   const gs = groupsOf(d.xray);
   const ws = walletsOf(d.xray);
@@ -135,12 +208,13 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
     const g = gb.data;
     // everyone else is one block: its tracked wallets (ranks 11-20) are too small to label, so they are not drawn apart
     const mine = g.key === 'rest' ? [] : ws.filter((w) => w.g === g.key);
-    const items: Item<Cell>[] = mine.map((w) => ({ v: w.pct, data: { g: g.key, label: w.tag ?? `#${w.rank}`, pct: w.pct, d15m: w.d15m, title: `${short(w.address)} · ${w.pct.toFixed(2)}%` } }));
+    const items: Item<Cell>[] = mine.map((w) => ({ v: w.pct, data: { g: g.key, kind: 'wallet', label: w.tag ?? `#${w.rank}`, pct: w.pct, d5m: w.d5m, d15m: w.d15m, w } }));
     const left = g.pct - mine.reduce((a, b) => a + b.pct, 0);
-    if (g.key === 'pool') items.push({ v: g.pct, data: { g: 'pool', label: `pool · ${d.meta.dex ?? ''}`, pct: g.pct, d15m: g.d15m, title: 'the pool' } });
+    if (g.key === 'pool') items.push({ v: g.pct, data: { g: 'pool', kind: 'pool', label: `pool · ${d.meta.dex ?? ''}`, pct: g.pct, d5m: g.d5m, d15m: g.d15m } });
     else if (left > 0.05) {
-      const n = g.key === 'rest' ? Math.max(0, holders - ws.filter((w) => w.g !== 'rest').length - 1) : g.key === 'launch' ? Math.max(0, (d.xray.chain?.bundle?.wallets ?? 0) - mine.length) : 0;
-      items.push({ v: left, data: { g: g.key, label: g.key === 'rest' ? `${n.toLocaleString('en-US')} wallets` : `${n} more`, pct: left, d15m: null, many: n, title: `${n} wallets, ${left.toFixed(1)}%` } });
+      const rest = g.key === 'rest';
+      const n = rest ? Math.max(0, holders - ws.filter((w) => w.g !== 'rest').length - 1) : g.key === 'launch' ? Math.max(0, (d.xray.chain?.bundle?.wallets ?? 0) - mine.length) : 0;
+      items.push({ v: left, data: { g: g.key, kind: 'many', label: rest ? `${n.toLocaleString('en-US')} wallets` : `${n} more`, pct: left, d5m: rest ? g.d5m : null, d15m: rest ? g.d15m : null, many: n } });
     }
     let j = 0;
     for (const c of squarify(items, gb)) {
@@ -149,10 +223,18 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
       cells.push({ ...c, fill });
     }
   }
+  const point = (i: number) => (e: React.PointerEvent) => {
+    const r = box.current?.getBoundingClientRect();
+    if (!r) return;
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    setHov((h) => ({ i, x, y, bw: r.width, bh: r.height, now: h?.i === i ? h.now : Date.now() }));
+  };
+  const hc = hov ? cells[hov.i] : null;
+  const card = hc && hov ? cardFor(hc.data, d, hov.now) : null;
   return (
     <div>
-      <Head title="Who holds" sub="area = share of supply" right="Δ 15m" />
-      <div style={{ padding: 12 }}>
+      <Head title="Who holds" sub="area = share of supply · hover for details" right="Δ 15m" />
+      <div ref={box} style={{ padding: 12, position: 'relative' }} onPointerLeave={() => setHov(null)}>
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Every tracked wallet as a box sized by its share of supply" style={{ display: 'block' }}>
           {cells.map((c, i) => {
             const k = c.data;
@@ -160,19 +242,44 @@ export function Treemap({ d, palette = PALETTES[0], lines = true }: { d: Resp; p
             const ink = light ? '#0b0e12' : '#e8edf3';
             const big = c.w > 44 && c.h > 36;
             return (
-              <g key={i}>
+              <g key={i} onPointerMove={point(i)} onPointerDown={point(i)} style={{ cursor: 'default' }}>
                 <rect x={c.x} y={c.y} width={c.w} height={c.h} fill={c.fill}
-                  stroke={lines ? shade(c.fill, 0.3) : undefined} strokeWidth={lines ? 0.75 : undefined}><title>{k.title}</title></rect>
+                  stroke={lines ? shade(c.fill, 0.3) : undefined} strokeWidth={lines ? 0.75 : undefined} />
                 {!big && c.w > 64 && c.h >= 15 && <text x={c.x + 6} y={c.y + c.h / 2 + 3.5} fill={ink} fontSize={10}>{k.label} <tspan fontWeight={700}>{k.pct.toFixed(2)}%</tspan></text>}
                 {big && <text x={c.x + 6} y={c.y + 14} fill={ink} fontSize={10} opacity={0.8}>{k.label}</text>}
-                {big && <text x={c.x + 6} y={c.y + 28} fill={ink} fontSize={12} fontWeight={700}>{k.pct.toFixed(k.pct >= 10 ? 1 : 2)}%</text>}
+                {big && <text x={c.x + 6} y={c.y + 28} fill={ink} fontSize={12} fontWeight={700}>{pctTxt(k.pct)}</text>}
                 {big && c.h > 44 && k.d15m != null && Math.abs(k.d15m) >= 0.05 && (
                   <text x={c.x + 6} y={c.y + 42} fill={light ? (k.d15m < 0 ? '#a3201a' : '#0b4f8a') : k.d15m < 0 ? '#ff9c87' : '#9fd0ff'} fontSize={10} fontWeight={700}>{sgn(k.d15m, 2)}</text>
                 )}
               </g>
             );
           })}
+          {hc && <rect x={hc.x + 0.75} y={hc.y + 0.75} width={Math.max(0, hc.w - 1.5)} height={Math.max(0, hc.h - 1.5)} fill="none" stroke="#ffffff" strokeWidth={1.5} pointerEvents="none" />}
         </svg>
+        {card && hov && hc && (
+          <div style={{
+            position: 'absolute', pointerEvents: 'none', zIndex: 5, width: CARD_W,
+            left: Math.max(4, Math.min(hov.x > hov.bw / 2 ? hov.x - 18 - CARD_W : hov.x + 18, hov.bw - CARD_W - 4)),
+            top: Math.max(4, Math.min(hov.y - cardH(card) / 2, hov.bh - cardH(card) - 4)),
+            background: '#11161d', border: '1px solid #2a3340', boxShadow: '0 6px 20px rgba(0,0,0,.45)', padding: '9px 11px', fontSize: 11, color: 'var(--text)',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 9, height: 9, background: C[hc.data.g], flex: 'none' }} />
+              <b style={{ color: 'var(--bright)', fontWeight: 600 }}>{card.title}</b>
+            </div>
+            {card.sub && <div style={{ color: 'var(--mute)', marginTop: 2, marginLeft: 15 }}>{card.sub}</div>}
+            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 12, rowGap: 3, marginTop: 8, fontVariantNumeric: 'tabular-nums' }}>
+              {card.rows.map(([l, v, tone]) => (
+                <Fragment key={l}>
+                  <span style={{ color: 'var(--mute)' }}>{l}</span>
+                  <span style={{ textAlign: 'right', whiteSpace: 'nowrap', color: tone === 'up' ? '#3da5ff' : tone === 'down' ? '#ff6b4a' : 'var(--bright)' }}>{v}</span>
+                </Fragment>
+              ))}
+            </div>
+            {card.note && <div style={{ color: 'var(--mute)', marginTop: 8, lineHeight: 1.45 }}>{card.note}</div>}
+            {card.foot && <div style={{ color: 'var(--mute)', marginTop: 8, paddingTop: 6, borderTop: '1px solid #222a35' }}>{card.foot}</div>}
+          </div>
+        )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, color: 'var(--mute)', fontSize: 10.5 }}>
           {ORDER.map((k) => <span key={k}><span style={{ display: 'inline-block', width: 8, height: 8, background: C[k], marginRight: 5 }} />{LABEL[k]}</span>)}
         </div>
