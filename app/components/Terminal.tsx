@@ -105,6 +105,7 @@ export function Terminal({ coin }: { coin: string }) {
 }
 
 function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) => void }) {
+  const [at, setAt] = useState<number | null>(null); // chart minute under the pointer: the supply map shows that minute
   const { meta, xray } = d;
   const s = xray.stats;
   const holdersLocked = meta.gated.includes('holders');
@@ -146,12 +147,12 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
         <div className={x.top}>
         <div style={{ minWidth: 0 }}>
           {xray.minutes.length > 0
-            ? <PriceChart minutes={xray.minutes} marks={xray.marks} buyMarks={xray.buyMarks ?? []} ath={s.ath} priceH={265} />
+            ? <PriceChart minutes={xray.minutes} marks={xray.marks} buyMarks={xray.buyMarks ?? []} ath={s.ath} priceH={265} onHover={setAt} />
             : <section className={x.p}><div className={x.empty}>No trades yet.</div></section>}
         </div>
 
         <section className={x.p}>
-          <Treemap d={d} />
+          <Treemap d={d} at={at} />
           {holdersLocked && !xray.chain && (
             <div className={x.lock}>
               <b>Top holders and launch buyers need CoinGecko&apos;s Analyst key.</b> This free key sees the pool{meta.poolTokensEstimated ? ' (estimated from its liquidity)' : ''} and the dev; everything else counts as &ldquo;everyone else&rdquo;.

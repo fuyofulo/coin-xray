@@ -103,15 +103,17 @@ type Drag =
   | { kind: 'brush'; a: number; b: number }
   | { kind: 'nav'; part: 'move' | 'left' | 'right'; x0: number; i0: number; i1: number };
 
-type Props = { minutes: Minute[]; marks: Mark[]; buyMarks: BuyMark[]; ath: number | null; skin?: SkinKey; title?: string; zoom?: ZoomStyle; priceH?: number };
+type Props = { minutes: Minute[]; marks: Mark[]; buyMarks: BuyMark[]; ath: number | null; skin?: SkinKey; title?: string; zoom?: ZoomStyle; priceH?: number;
+  onHover?: (i: number | null) => void }; // the minute under the pointer, for the supply map
 
-export function PriceChart({ minutes, marks, buyMarks, ath, skin = 'graphite', title = 'MCAP', zoom = 'buttons', priceH = PH_DEFAULT }: Props) {
+export function PriceChart({ minutes, marks, buyMarks, ath, skin = 'graphite', title = 'MCAP', zoom = 'buttons', priceH = PH_DEFAULT, onHover }: Props) {
   const PH = priceH;
   const S = SKINS[skin];
   const wrap = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [w, setW] = useState(880);
   const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => { onHover?.(hover); }, [hover, onHover]);
   const [view, setView] = useState<View>(null);
   const [sel, setSel] = useState<{ a: number; b: number } | null>(null);
   const drag = useRef<Drag | null>(null);

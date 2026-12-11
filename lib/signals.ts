@@ -187,9 +187,12 @@ export function computeXray(inp: XrayInput): Xray {
   }
 
   // ---- chart: who held the supply at each minute's close ----------------
+  const walletOrder = (inp.chain?.top ?? []).map((h) => h.address);
   // Start from today's shares and undo the trades after each minute, newest first.
   if (minutes.length) {
     const share = { ...nowPct };
+    const wIdx = new Map(walletOrder.map((a, i) => [a, i]));
+    const wShare = (inp.chain?.top ?? []).map((h) => h.pct);
     const seenFrom = full ? -Infinity : trades[0]?.t ?? Infinity;
     let j = trades.length - 1;
     for (let k = minutes.length - 1; k >= 0; k--) {
@@ -199,9 +202,12 @@ export function computeXray(inp: XrayInput): Xray {
         const net = pp(t.side === 'buy' ? t.tokens : -t.tokens);
         share[groupOf(t.wallet)] -= net;
         share.pool += net;
+        const wi = wIdx.get(t.wallet);
+        if (wi != null) wShare[wi] -= net;
       }
       if (end <= seenFrom) break;
       minutes[k].supply = Object.fromEntries(GROUPS.map((g) => [g, Math.max(0, share[g])])) as Record<GroupKey, number>;
+      if (wShare.length) minutes[k].wallets = wShare.map((v) => Math.round(Math.max(0, v) * 1000) / 1000);
     }
   }
 
@@ -287,7 +293,7 @@ export function computeXray(inp: XrayInput): Xray {
     d15m: pp(net15.get(h.address) ?? 0),
   }));
 
-  return { stats, minutes, marks, buyMarks, groups, flows15m, tiles, feed, topHolders, launchBuyerWallets: [...launchIdx.keys()], chain: inp.chain ?? null, notes };
+  return { stats, minutes, marks, buyMarks, groups, flows15m, tiles, feed, topHolders, launchBuyerWallets: [...launchIdx.keys()], chain: inp.chain ?? null, walletOrder, notes };
 }
 
 // "TOP2·5·8" when every seller is a top holder, otherwise the tags joined.

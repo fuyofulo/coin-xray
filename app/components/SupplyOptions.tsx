@@ -49,17 +49,43 @@ const isLight = (hex: string) => lum(hex) > 0.18;
 // a nearby shade: towards black on light tiles, towards white on dark ones
 const shade = (hex: string, f: number) => mix(hex, isLight(hex) ? '#000000' : '#ffffff', f);
 
-function groupsOf(x: Xray) {
+function groupsOf(x: Xray, at: number | null) {
+  const m = at != null ? x.minutes[at] : null;
+  if (m?.supply) {
+    const before = (back: number) => x.minutes[at! - back]?.supply ?? null;
+    const b5 = before(5), b15 = before(15);
+    return ORDER.map((k) => ({ key: k, pct: m.supply![k], d5m: b5 ? m.supply![k] - b5[k] : 0, d15m: b15 ? m.supply![k] - b15[k] : 0 }));
+  }
   return ORDER.map((k) => x.groups.find((g) => g.key === k) ?? { key: k, pct: 0, d5m: 0, d15m: 0 });
 }
 
+// the minute the map shows: a chart minute with rebuilt shares, or null for now
+function pastMinute(x: Xray, at: number | null | undefined) {
+  if (at == null || at >= x.minutes.length - 1) return null;
+  return x.minutes[at]?.supply && x.minutes[at].wallets ? at : null;
+}
+
 // wallets we track, coloured by the group they count in
-function walletsOf(x: Xray): Wal[] {
+function walletsOf(x: Xray, at: number | null): Wal[] {
   const top = x.chain?.top ?? [];
-  return top.map((h) => ({
-    rank: h.rank, address: h.address, pct: h.pct, tag: h.tag, d5m: h.d5m, d15m: h.d15m,
-    g: h.tag === 'BUNDLE' ? 'launch' : h.tag === 'DEV' ? 'dev' : h.rank <= 10 ? 'top' : 'rest',
-  }));
+  const m = at != null ? x.minutes[at] : null;
+  const idx = new Map((x.walletOrder ?? []).map((a, i) => [a, i]));
+  const then = (back: number, a: string) => {
+    const w = x.minutes[at! - back]?.wallets, i = idx.get(a);
+    return w && i != null ? w[i] : null;
+  };
+  return top.map((h) => {
+    const i = idx.get(h.address);
+    const past = m?.wallets && i != null ? m.wallets[i] : null;
+    const b5 = past != null ? then(5, h.address) : null, b15 = past != null ? then(15, h.address) : null;
+    return {
+      rank: h.rank, address: h.address, tag: h.tag,
+      pct: past ?? h.pct,
+      d5m: past != null ? (b5 != null ? past - b5 : null) : h.d5m,
+      d15m: past != null ? (b15 != null ? past - b15 : null) : h.d15m,
+      g: h.tag === 'BUNDLE' ? 'launch' : h.tag === 'DEV' ? 'dev' : h.rank <= 10 ? 'top' : 'rest',
+    };
+  });
 }
 
 const Head = ({ title, sub, right }: { title: string; sub?: string; right?: string }) => (
@@ -118,6 +144,7 @@ type Card = { title: string; sub?: string; rows: Row[]; note?: string; foot?: st
 // so neighbours (placed one after another) differ while every tile reads as its group
 const TINTS = [0, 0.12, 0.22, 0.06, 0.17];
 
+const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 const pctTxt = (v: number) => `${v.toFixed(v >= 10 ? 1 : 2)}%`;
 // a change in share of supply, as a row value with its direction
 function chg(v: number | null | undefined): [string, ('up' | 'down')?] {
@@ -175,15 +202,17 @@ const CARD_W = 272;
 // rough card height, to keep it inside the panel
 const cardH = (c: Card) => 44 + (c.sub ? 16 : 0) + c.rows.length * 18 + (c.note ? 16 + Math.ceil(c.note.length / 40) * 16 : 0) + (c.foot ? 30 : 0);
 
-export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palette?: Palette; lines?: boolean }) {
+export function Treemap({ d, palette = LOCKED, lines = false, at = null }: { d: Resp; palette?: Palette; lines?: boolean; at?: number | null }) {
   const [hov, setHov] = useState<Hover | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const pid = `pool-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const C = palette.c;
   // pattern lines are always lighter than the pool colour; stronger on a light pool so they still show
   const patInk = mix(C.pool, '#ffffff', isLight(C.pool) ? 0.55 : 0.22);
-  const gs = groupsOf(d.xray);
-  const ws = walletsOf(d.xray);
+  // hovering the chart shows who held what at that minute's close
+  const past = pastMinute(d.xray, at);
+  const gs = groupsOf(d.xray, past);
+  const ws = walletsOf(d.xray, past);
   const H = 300;
   const holders = d.xray.stats.holders ?? 0;
   const groupBoxes = squarify(gs.map((g) => ({ v: Math.max(0, g.pct), data: g })), { x: 0, y: 0, w: W, h: H });
@@ -198,7 +227,7 @@ export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palet
     else if (left > 0.05) {
       const rest = g.key === 'rest';
       const n = rest ? Math.max(0, holders - ws.filter((w) => w.g !== 'rest').length - 1) : g.key === 'launch' ? Math.max(0, (d.xray.chain?.bundle?.wallets ?? 0) - mine.length) : 0;
-      items.push({ v: left, data: { g: g.key, kind: 'many', label: rest ? `${n.toLocaleString('en-US')} wallets` : `${n} more`, pct: left, d5m: rest ? g.d5m : null, d15m: rest ? g.d15m : null, many: n } });
+      items.push({ v: left, data: { g: g.key, kind: 'many', label: rest ? (past != null ? 'everyone else' : `${n.toLocaleString('en-US')} wallets`) : `${n} more`, pct: left, d5m: rest ? g.d5m : null, d15m: rest ? g.d15m : null, many: n } });
     }
     let j = 0;
     for (const c of squarify(items, gb)) {
@@ -213,11 +242,13 @@ export function Treemap({ d, palette = LOCKED, lines = false }: { d: Resp; palet
     const x = e.clientX - r.left, y = e.clientY - r.top;
     setHov((h) => ({ i, x, y, bw: r.width, bh: r.height, now: h?.i === i ? h.now : Date.now() }));
   };
-  const hc = hov ? cells[hov.i] : null;
+  const hc = hov && past == null ? cells[hov.i] : null;
   const card = hc && hov ? cardFor(hc.data, d, hov.now) : null;
+  const pastT = past != null ? d.xray.minutes[past].t : null; // the chart's label for that minute
   return (
     <div>
-      <Head title="Who holds" sub="area = share of supply · hover for details" right="Δ 15m" />
+      <Head title="Who holds" sub={pastT != null ? `at ${hhmm(pastT)} · from trades` : 'area = share of supply · hover for details'}
+        right={pastT != null ? 'Δ 15m before' : 'now · Δ 15m'} />
       <div ref={box} style={{ padding: 12, position: 'relative' }} onPointerLeave={() => setHov(null)}>
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Every tracked wallet as a box sized by its share of supply" style={{ display: 'block' }}>
           {palette.pool && (

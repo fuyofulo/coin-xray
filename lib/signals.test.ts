@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeXray, markLabel } from './signals';
 import { mergeTrades, tradeFromRest, tradeFromStream } from './normalize';
-import type { Trade, XrayInput } from './types';
+import type { ChainSignals, Trade, XrayInput } from './types';
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 11, 8, 13, 0, 0);
@@ -142,6 +142,18 @@ describe('computeXray', () => {
     for (const m of x.minutes) expect(Object.values(m.supply!).reduce((s, v) => s + v, 0)).toBeCloseTo(100);
     const mk = x.marks.find((m) => m.t === T0 + 10 * MIN)!;
     expect(mk.sells).toEqual([{ wallet: 'A', tag: 'LB#1', group: 'launch', pct: 4 }]);
+  });
+
+  it('rebuilds each tracked wallet at each minute, for the supply map under the chart pointer', () => {
+    const trades = [tr(0, 'A', 'buy', 100_000_000), tr(26, 'A', 'sell', 40_000_000), tr(28, 'Z', 'buy', 10_000_000)];
+    const top = [{ rank: 1, address: 'A', pct: 6, tag: null }, { rank: 2, address: 'Q', pct: 2, tag: null }];
+    const x = computeXray(base(trades, { chain: { top, top10: { out5m: 0 }, moves: [], launch: { state: 'reading' } } as unknown as ChainSignals }));
+    expect(x.walletOrder).toEqual(['A', 'Q']);
+    const last = x.minutes[x.minutes.length - 1].wallets!;
+    expect(last[0]).toBeCloseTo(6); // today's share, as read from the chain
+    expect(x.minutes[25].wallets![0]).toBeCloseTo(10); // before the sale at minute 26
+    expect(x.minutes[26].wallets![0]).toBeCloseTo(6);
+    expect(x.minutes[0].wallets![1]).toBeCloseTo(2); // no trades: unchanged
   });
 
   it('leaves the supply unknown before the first trade we saw when history is partial', () => {

@@ -68,6 +68,8 @@ export interface Minute {
   // share of supply each group held at the minute's close, rebuilt from trades backwards from now
   // (today's group membership; transfers are not trades). null before the first trade we have.
   supply: Record<GroupKey, number> | null;
+  // share of supply each tracked wallet (Xray.walletOrder) held at the minute's close, same rebuild
+  wallets?: number[] | null;
 }
 
 export interface Mark {
@@ -142,6 +144,7 @@ export interface Xray {
   topHolders: HolderRow[];
   launchBuyerWallets: string[];
   chain: ChainSignals | null; // holder signals from our own Solana reads
+  walletOrder: string[]; // addresses behind Minute.wallets, in order (the supply map's tracked wallets)
   notes: string[]; // data caveats to show in the page footer
 }
 
