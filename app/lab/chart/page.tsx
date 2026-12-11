@@ -13,8 +13,7 @@ const SKIN_KEYS = Object.keys(SKINS) as SkinKey[];
 const CROWD = crowdedExample();
 
 const OPTIONS: { look: PriceLook; name: string; what: string }[] = [
-  { look: 'pillsHover', name: 'A \u00b7 Pills on hover', what: 'The line stays thin and takes a group\u2019s colour where it moved. Point at (or tap) a coloured stretch and its pills appear: one per group in plain words, such as \u201cdev sold 3.1%\u201d, filled under the line for a sale, outlined over it for a buy. Nothing shows at rest.' },
-  { look: 'pills', name: 'B \u00b7 Pills on hover, biggest always shown', what: 'The same, but the biggest burst of the last 3 hours keeps its pills at rest, so a screenshot or a first glance still says who moved the most.' },
+  { look: 'whobox', name: 'Who in the hover box', what: 'The line stays thin and takes a group\u2019s colour where it moved. Point at (or tap) a coloured stretch, within 2 minutes is enough: the hover box adds who moved in that burst, group by group (\u201ctop 10 sold 5.2%\u201d), with the wallets under each group. No pills on the chart.' },
 ];
 
 export default function ChartLab() {

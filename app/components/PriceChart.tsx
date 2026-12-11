@@ -11,7 +11,7 @@ import { LOCKED } from './SupplyOptions';
 import x from './x.module.css';
 import { fitStems, type Box } from '@/lib/stemLayout';
 
-export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol' | 'badges' | 'pills' | 'pillsHover';
+export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol' | 'badges' | 'pills' | 'pillsHover' | 'whobox';
 export type SkinKey = 'ink' | 'navy' | 'graphite' | 'paper';
 
 type Skin = { name: string; bg: string; head: string; line: string; grid: string; axis: string; text: string; bright: string; price: string; buy: string; sell: string; tip: string; onChip: string };
@@ -92,6 +92,21 @@ function moves(marks: Mark[], buyMarks: BuyMark[], n: number) {
   }
   return { raw, merged };
 }
+
+// a burst: big moves on one side no more than 2 minutes apart, summed per group
+type Burst = { side: 'buy' | 'sell'; i0: number; i1: number; tot: number; peak: number; peakPct: number; by: Map<GroupKey, number> };
+function burstsOf(raw: Ev[]): Burst[] {
+  const bursts: Burst[] = [];
+  for (const e of [...raw].sort((a, b) => a.i - b.i)) {
+    let b = [...bursts].reverse().find((o) => o.side === e.side && e.i - o.i1 <= 2);
+    if (!b) { b = { side: e.side, i0: e.i, i1: e.i, tot: 0, peak: e.i, peakPct: 0, by: new Map() }; bursts.push(b); }
+    b.i1 = e.i; b.tot += e.pct;
+    b.by.set(e.g, (b.by.get(e.g) ?? 0) + e.pct);
+    if (e.pct > b.peakPct) { b.peakPct = e.pct; b.peak = e.i; }
+  }
+  return bursts;
+}
+const gapTo = (b: Burst, i: number) => (i < b.i0 ? b.i0 - i : i > b.i1 ? i - b.i1 : 0);
 
 // greedy label placement: biggest move first, skip a label that would overlap one already placed
 const hits = (a: Box, b: Box) => a.x0 < b.x1 + 4 && b.x0 < a.x1 + 4 && a.y0 < b.y1 + 2 && b.y0 < a.y1 + 2;
@@ -389,7 +404,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     );
   }
 
-  if (look === 'badges' || look === 'pills' || look === 'pillsHover') {
+  if (look === 'badges' || look === 'pills' || look === 'pillsHover' || look === 'whobox') {
     // the line keeps its width; over a minute a group moved it simply takes that group's colour.
     // Each burst (one side, moves no more than 2 minutes apart) gets a tag that names who and says
     // sold or bought: letter badges + total (badges), or one worded pill per group (pills).
@@ -403,15 +418,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
       let x0 = xi(i) - bw / 2 - (pw * gs.length) / 2;
       gs.forEach((g) => { bands.push({ k: `${i}${g}`, x0, x1: x0 + pw, col: COL[g] }); x0 += pw; });
     }
-    type Burst = { side: 'buy' | 'sell'; i0: number; i1: number; tot: number; peak: number; peakPct: number; by: Map<GroupKey, number> };
-    const bursts: Burst[] = [];
-    for (const e of [...raw].sort((a, b) => a.i - b.i)) {
-      let b = [...bursts].reverse().find((o) => o.side === e.side && e.i - o.i1 <= 2);
-      if (!b) { b = { side: e.side, i0: e.i, i1: e.i, tot: 0, peak: e.i, peakPct: 0, by: new Map() }; bursts.push(b); }
-      b.i1 = e.i; b.tot += e.pct;
-      b.by.set(e.g, (b.by.get(e.g) ?? 0) + e.pct);
-      if (e.pct > b.peakPct) { b.peakPct = e.pct; b.peak = e.i; }
-    }
+    const bursts = burstsOf(raw);
     if (showAth) placed.push({ x0: L + 4, x1: L + 4 + athW(`ath ${usd(ath!)}`), y0: py(ath!) - 14, y1: py(ath!) - 1 });
     const PILL = 15, BADGE = 13;
     const lineHit = (bx: Box) => closes.some((y, i) => xs[i] > bx.x0 - 3 && xs[i] < bx.x1 + 3 && y > bx.y0 - 3 && y < bx.y1 + 3);
@@ -419,7 +426,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     const ranked = [...bursts].sort((a, b) => b.tot - a.tot);
     const gap = (b: Burst) => (hover == null ? Infinity : hover < b.i0 ? b.i0 - hover : hover > b.i1 ? hover - b.i1 : 0);
     const near = ranked.filter((b) => gap(b) <= 2).sort((a, b) => gap(a) - gap(b))[0];
-    const shown = look === 'badges' ? ranked : [...new Set([look === 'pills' ? ranked[0] : undefined, near].filter((b): b is Burst => !!b))];
+    const shown = look === 'whobox' ? [] : look === 'badges' ? ranked : [...new Set([look === 'pills' ? ranked[0] : undefined, near].filter((b): b is Burst => !!b))];
     // the hover box (HTML, 224 px wide) sits beside the pointer; the hovered pills step around it
     const tipBox = (): Box | null => {
       if (hover == null) return null;
@@ -645,6 +652,26 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
   const hmn = h != null ? minutes[h] : null;
   const tipLeft = h != null && xi(h) > w / 2;
   const here = h != null ? raw.filter((e) => e.i === h) : [];
+  // whobox: the hover box names who moved in the burst nearest the pointer (within 2 minutes)
+  const boxBursts = (() => {
+    if (look !== 'whobox' || h == null) return [];
+    const near = burstsOf(raw).filter((b) => gapTo(b, h) <= 2);
+    const best = Math.min(...near.map((b) => gapTo(b, h)));
+    return near.filter((b) => gapTo(b, h) === best).sort((a, b) => b.tot - a.tot);
+  })();
+  const walletsOf = (b: Burst, g: GroupKey) => {
+    const by = new Map<string, { name: string; pct: number }>();
+    for (let i = b.i0; i <= b.i1; i++) {
+      const src = b.side === 'sell' ? marks.find((m) => m.minute === i)?.sells : buyMarks.find((m) => m.minute === i)?.buys;
+      for (const t of src ?? []) {
+        if (t.group !== g) continue;
+        const o = by.get(t.wallet) ?? { name: t.tag ?? short(t.wallet), pct: 0 };
+        o.pct += t.pct;
+        by.set(t.wallet, o);
+      }
+    }
+    return [...by.values()].sort((p, q) => q.pct - p.pct);
+  };
   const hereWho = (e: Ev) => {
     const src = e.side === 'sell' ? marks.find((m) => m.minute === e.i)?.sells : buyMarks.find((m) => m.minute === e.i)?.buys;
     return (src ?? []).filter((t) => t.group === e.g);
@@ -710,7 +737,38 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
           <div className={x.tip} style={{ left: tipLeft ? undefined : xi(h) + 14, right: tipLeft ? w - xi(h) + 14 : undefined, top: priceTop + 4, background: S.tip, borderColor: S.line, color: S.text, boxShadow: skin === 'paper' ? '0 6px 20px rgba(0,0,0,.12)' : undefined }}>
             <div className={x.tipHead} style={{ color: S.axis }}><span>{hm(hmn.t)}</span><b style={{ color: S.bright }}>{usd(hmn.mcap)}</b></div>
             <div className={x.tipRow}><span style={{ color: S.axis }}>bought / sold</span><span><span style={{ color: S.buy }}>{usd(hmn.buyUsd)}</span> / <span style={{ color: S.sell }}>{usd(hmn.sellUsd)}</span></span></div>
-            {here.length > 0 && (
+            {boxBursts.map((b) => {
+              const verb = b.side === 'sell' ? 'sold' : 'bought';
+              return (
+                <div key={`${b.i0}${b.side}`} className={x.tipGroup} style={{ borderColor: S.line }}>
+                  <div className={x.tipRow}>
+                    <span style={{ color: S.axis }}>{b.i1 > b.i0 ? `${hm(minutes[b.i0].t)}–${hm(minutes[b.i1].t)}` : hm(minutes[b.i0].t)}</span>
+                    <span style={{ color: sideCol(b.side), fontWeight: 700 }}>{verb} {pc(b.tot)}</span>
+                  </div>
+                  {[...b.by].sort((p, q) => q[1] - p[1]).map(([g, p]) => {
+                    const ws = boxBursts.length > 1 ? [] : walletsOf(b, g); // two bursts at once: groups only, so the box stays short
+                    return (
+                      <div key={g}>
+                        <div className={x.tipRow}>
+                          <span style={{ color: S.bright }}><i style={{ background: COL[g], width: 8, height: 8, borderRadius: 2 }} />{WHO[g]} {verb}</span>
+                          <span style={{ color: sideCol(b.side), fontWeight: 700 }}>{pc(p)}</span>
+                        </div>
+                        {ws.length > 1 && ws.slice(0, 3).map((t) => (
+                          <div key={t.name} className={x.tipRow} style={{ paddingLeft: 14, fontSize: 10.5, lineHeight: '15px' }}>
+                            <span style={{ color: S.axis }}>{t.name}</span><span style={{ color: S.axis }}>{pc(t.pct)}</span>
+                          </div>
+                        ))}
+                        {ws.length === 1 && (
+                          <div className={x.tipRow} style={{ paddingLeft: 14, fontSize: 10.5, lineHeight: '15px' }}><span style={{ color: S.axis }}>{ws[0].name}</span><span /></div>
+                        )}
+                        {ws.length > 3 && <div className={x.tipRow} style={{ paddingLeft: 14, fontSize: 10.5, lineHeight: '15px', color: S.axis }}>+{ws.length - 3} more</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            {look !== 'whobox' && here.length > 0 && (
               <div className={x.tipGroup} style={{ borderColor: S.line }}>
                 {here.flatMap((e) => hereWho(e).map((t) => (
                   <div key={`${e.side}${t.wallet}`} className={x.tipRow}>
