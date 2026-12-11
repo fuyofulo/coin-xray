@@ -182,7 +182,26 @@ export function computeXray(inp: XrayInput): Xray {
         high = Math.max(c.high && c.high > 0 ? c.high : close, open, close);
         low = Math.min(c.low && c.low > 0 ? c.low : close, open, close);
       }
-      minutes.push({ t: m, mcap: close * S, open: open * S, high: high * S, low: low * S, buyUsd, sellUsd });
+      minutes.push({ t: m, mcap: close * S, open: open * S, high: high * S, low: low * S, buyUsd, sellUsd, supply: null });
+    }
+  }
+
+  // ---- chart: who held the supply at each minute's close ----------------
+  // Start from today's shares and undo the trades after each minute, newest first.
+  if (minutes.length) {
+    const share = { ...nowPct };
+    const seenFrom = full ? -Infinity : trades[0]?.t ?? Infinity;
+    let j = trades.length - 1;
+    for (let k = minutes.length - 1; k >= 0; k--) {
+      const end = minutes[k].t + MIN;
+      for (; j >= 0 && trades[j].t >= end; j--) {
+        const t = trades[j];
+        const net = pp(t.side === 'buy' ? t.tokens : -t.tokens);
+        share[groupOf(t.wallet)] -= net;
+        share.pool += net;
+      }
+      if (end <= seenFrom) break;
+      minutes[k].supply = Object.fromEntries(GROUPS.map((g) => [g, Math.max(0, share[g])])) as Record<GroupKey, number>;
     }
   }
 
@@ -209,7 +228,9 @@ export function computeXray(inp: XrayInput): Xray {
     }
     for (const [m, arr] of [...byMinute.entries()].sort((a, b) => a[0] - b[0])) {
       const pct = arr.reduce((s, x) => s + x.pct, 0);
-      marks.push({ t: m, minute: (m - start) / MIN, label: `${markLabel(arr.map((x) => tagsOf(x.w)[0] ?? 'BIG'))} -${pct.toFixed(1)}%`, pct });
+      arr.sort((a, b) => b.pct - a.pct);
+      const sells = arr.map((x) => ({ wallet: x.w, tag: tagsOf(x.w)[0] ?? null, group: groupOf(x.w), pct: x.pct }));
+      marks.push({ t: m, minute: (m - start) / MIN, label: `${markLabel(arr.map((x) => tagsOf(x.w)[0] ?? 'BIG'))} -${pct.toFixed(1)}%`, pct, sells });
     }
   }
 

@@ -65,6 +65,9 @@ export interface Minute {
   low: number;
   buyUsd: number;
   sellUsd: number;
+  // share of supply each group held at the minute's close, rebuilt from trades backwards from now
+  // (today's group membership; transfers are not trades). null before the first trade we have.
+  supply: Record<GroupKey, number> | null;
 }
 
 export interface Mark {
@@ -72,6 +75,7 @@ export interface Mark {
   minute: number; // index into minutes
   label: string; // e.g. "DEV -4.6%" or "TOP2·5·8 -2.8%"
   pct: number; // share of supply sold
+  sells: { wallet: string; tag: string | null; group: GroupKey; pct: number }[]; // largest first
 }
 
 export interface FeedRow {

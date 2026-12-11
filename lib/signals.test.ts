@@ -122,6 +122,37 @@ describe('computeXray', () => {
     expect(x.stats.buys5m + x.stats.sells5m).toBe(trades.filter((t) => t.t > T0 + 25 * MIN).length);
   });
 
+  it('rebuilds who held the supply at each minute, and who sold in a mark', () => {
+    const trades = [
+      tr(0, 'DEV', 'buy', 50_000_000),
+      tr(0.1, 'A', 'buy', 100_000_000),
+      tr(10, 'A', 'sell', 40_000_000),
+      tr(20, 'C', 'buy', 30_000_000),
+    ];
+    const x = computeXray(base(trades, { launchBuyers: 1 }));
+    const at = (k: number) => x.minutes[k].supply!;
+    expect(at(30).pool).toBeCloseTo(40);
+    expect(at(30).launch).toBeCloseTo(6);
+    expect(at(30).dev).toBeCloseTo(5);
+    expect(at(30).rest).toBeCloseTo(49);
+    expect(at(15).pool).toBeCloseTo(43);
+    expect(at(15).launch).toBeCloseTo(6);
+    expect(at(5).pool).toBeCloseTo(39);
+    expect(at(5).launch).toBeCloseTo(10);
+    for (const m of x.minutes) expect(Object.values(m.supply!).reduce((s, v) => s + v, 0)).toBeCloseTo(100);
+    const mk = x.marks.find((m) => m.t === T0 + 10 * MIN)!;
+    expect(mk.sells).toEqual([{ wallet: 'A', tag: 'LB#1', group: 'launch', pct: 4 }]);
+  });
+
+  it('leaves the supply unknown before the first trade we saw when history is partial', () => {
+    const trades = [tr(10, 'A', 'buy', 1_000_000)];
+    const candles = [{ t: T0, close: 0.0001 }];
+    const x = computeXray(base(trades, { historyComplete: false, candles }));
+    expect(x.minutes[0].supply).toBeNull();
+    expect(x.minutes[9].supply).toBeNull();
+    expect(x.minutes[10].supply).not.toBeNull();
+  });
+
   it('chart buckets cover first trade to now with carried closes', () => {
     const trades = [tr(0, 'A', 'buy', 1_000_000, 0.0001), tr(10, 'B', 'buy', 1_000_000, 0.0002)];
     const x = computeXray(base(trades));
