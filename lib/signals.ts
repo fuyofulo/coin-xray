@@ -1,6 +1,6 @@
 // Every number on the X-ray terminal, from trades + holders. Pure: no I/O, no clock.
 import type {
-  FeedRow, Flow, Group, GroupKey, HolderRow, Mark, Minute, Stats, Tiles, Trade, Xray, XrayInput,
+  BuyMark, FeedRow, Flow, Group, GroupKey, HolderRow, Mark, Minute, Stats, Tiles, Trade, Xray, XrayInput,
 } from './types';
 
 const MIN = 60_000;
@@ -207,24 +207,32 @@ export function computeXray(inp: XrayInput): Xray {
 
   // ---- chart markers: big sells by one wallet within a minute ----------
   const marks: Mark[] = [];
+  const buyMarks: BuyMark[] = [];
   if (minutes.length) {
     const start = minutes[0].t;
-    const perWalletMinute = new Map<string, { m: number; w: string; tokens: number }>();
+    const perWalletMinute = new Map<string, { m: number; w: string; side: 'buy' | 'sell'; tokens: number }>();
     for (const t of trades) {
-      if (t.side !== 'sell' || t.t < start) continue;
+      if (t.t < start) continue;
       const m = Math.floor(t.t / MIN) * MIN;
-      const k = `${m}|${t.wallet}`;
-      const e = perWalletMinute.get(k) ?? { m, w: t.wallet, tokens: 0 };
+      const k = `${m}|${t.wallet}|${t.side}`;
+      const e = perWalletMinute.get(k) ?? { m, w: t.wallet, side: t.side, tokens: 0 };
       e.tokens += t.tokens;
       perWalletMinute.set(k, e);
     }
     const byMinute = new Map<number, { w: string; pct: number }[]>();
+    const buysByMinute = new Map<number, { w: string; pct: number }[]>();
     for (const e of perWalletMinute.values()) {
       const pct = pp(e.tokens);
       if (pct < DEFAULTS.markMinPct) continue;
-      const arr = byMinute.get(e.m) ?? [];
+      const into = e.side === 'sell' ? byMinute : buysByMinute;
+      const arr = into.get(e.m) ?? [];
       arr.push({ w: e.w, pct });
-      byMinute.set(e.m, arr);
+      into.set(e.m, arr);
+    }
+    for (const [m, arr] of [...buysByMinute.entries()].sort((a, b) => a[0] - b[0])) {
+      arr.sort((a, b) => b.pct - a.pct);
+      const buys = arr.map((x) => ({ wallet: x.w, tag: tagsOf(x.w)[0] ?? null, group: groupOf(x.w), pct: x.pct }));
+      buyMarks.push({ t: m, minute: (m - start) / MIN, pct: arr.reduce((s, x) => s + x.pct, 0), buys });
     }
     for (const [m, arr] of [...byMinute.entries()].sort((a, b) => a[0] - b[0])) {
       const pct = arr.reduce((s, x) => s + x.pct, 0);
@@ -279,7 +287,7 @@ export function computeXray(inp: XrayInput): Xray {
     d15m: pp(net15.get(h.address) ?? 0),
   }));
 
-  return { stats, minutes, marks, groups, flows15m, tiles, feed, topHolders, launchBuyerWallets: [...launchIdx.keys()], chain: inp.chain ?? null, notes };
+  return { stats, minutes, marks, buyMarks, groups, flows15m, tiles, feed, topHolders, launchBuyerWallets: [...launchIdx.keys()], chain: inp.chain ?? null, notes };
 }
 
 // "TOP2·5·8" when every seller is a top holder, otherwise the tags joined.

@@ -75,7 +75,18 @@ export interface Mark {
   minute: number; // index into minutes
   label: string; // e.g. "DEV -4.6%" or "TOP2·5·8 -2.8%"
   pct: number; // share of supply sold
-  sells: { wallet: string; tag: string | null; group: GroupKey; pct: number }[]; // largest first
+  sells: Trader[]; // largest first
+}
+
+// one wallet's side of a big move within a minute
+export interface Trader { wallet: string; tag: string | null; group: GroupKey; pct: number }
+
+// big buys: one wallet buying at least markMinPct of supply within a minute
+export interface BuyMark {
+  t: number;
+  minute: number; // index into minutes
+  pct: number; // share of supply bought
+  buys: Trader[]; // largest first
 }
 
 export interface FeedRow {
@@ -123,6 +134,7 @@ export interface Xray {
   stats: Stats;
   minutes: Minute[];
   marks: Mark[];
+  buyMarks: BuyMark[];
   groups: Group[];
   flows15m: Flow[];
   tiles: Tiles;

@@ -1,41 +1,47 @@
 'use client';
 
-// Chart options on the example coin. Design review page, not linked from the app.
+// Price chart options on the example coin. Design review page, not linked from the app.
+// The supply section under the chart is designed separately, later.
 
 import { useEffect, useState } from 'react';
-import { FlowChart, FlowLegend, type FlowVariant } from '../../components/FlowChart';
+import { PriceChart, SKINS, type PriceLook, type SkinKey } from '../../components/PriceChart';
 import type { Resp } from '../../components/SupplyOptions';
 import x from '../../components/x.module.css';
 
-const OPTIONS: { name: string; what: string; variant: FlowVariant; candles?: boolean }[] = [
-  { name: 'A · one lane per group', what: 'Price line, then one slim lane per group from zero: launch buyers, top 10, dev, everyone else. Each lane ends with its share now and its change over the chart.', variant: 'lanes' },
-  { name: 'B · insiders stacked', what: 'Price line, then launch buyers + top 10 + dev stacked on one scale: the top edge is the insiders’ total share.', variant: 'insiders' },
-  { name: 'C · who holds, all of it', what: 'Price line, then every group stacked to 100%, pool hatched on top. Shows the whole split; small groups get thin.', variant: 'stack' },
-  { name: 'D · option A with candles', what: 'Same as A, with 1-minute candles instead of the line.', variant: 'lanes', candles: true },
+const LOOKS: { name: string; what: string; look: PriceLook }[] = [
+  { name: 'A · stems', what: 'A stem hangs from the price where a big wallet moved: down means they sold, up means they bought. Its length grows with the share of supply, and the end says who and how much.', look: 'stems' },
+  { name: 'B · big-wallet tape', what: 'A strip under the price replaces volume. Big buys rise above the middle line, big sales drop below it, coloured by who, sized by share of supply.', look: 'tape' },
+  { name: 'C · flags', what: 'Each move gets a chip above the chart in words: filled when they sold, outlined when they bought, with a hairline down to the moment on the price.', look: 'flags' },
+  { name: 'D · the line tells', what: 'No markers. The price line itself turns red over the minutes a big wallet sold and blue where one bought, with a short caption naming who.', look: 'line' },
 ];
+const SKIN_KEYS = Object.keys(SKINS) as SkinKey[];
 
 export default function ChartLab() {
   const [d, setD] = useState<Resp | null>(null);
+  const [skin, setSkin] = useState<SkinKey>('ink');
   useEffect(() => { fetch('/api/xray/demo').then((r) => r.json()).then(setD); }, []);
   return (
     <div className={x.page} style={{ padding: 16 }}>
-      <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Chart options · example coin</div>
-      <div style={{ color: 'var(--mute)', marginTop: 4, maxWidth: 760, lineHeight: 1.5 }}>
-        Our own chart, no library. Dots on the price are sales by tracked wallets, sized by how much supply they sold and coloured by who sold (same colours as the supply map). Hover, or focus and use the arrow keys, for one readout of every number at that minute.
+      <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Price chart options · example coin</div>
+      <div style={{ color: 'var(--mute)', marginTop: 4, maxWidth: 780, lineHeight: 1.5 }}>
+        Four ways to show where a big wallet bought or sold. A big move is one wallet buying or selling at least 0.5% of supply within a minute; moves by the same group a minute or two apart count as one. Colour says who (supply map colours). Hover, or click the chart and use the arrow keys, to see each wallet.
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 14 }}>
+        <span style={{ color: 'var(--mute)', fontSize: 11 }}>background</span>
+        {SKIN_KEYS.map((k) => (
+          <button key={k} onClick={() => setSkin(k)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 10px', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit', color: skin === k ? 'var(--bright)' : 'var(--mute)', background: skin === k ? 'var(--line)' : 'transparent', border: `1px solid ${skin === k ? 'var(--input)' : 'var(--line)'}`, borderRadius: 4 }}>
+            <span style={{ width: 14, height: 14, borderRadius: 3, background: SKINS[k].bg, border: '1px solid #3a4250' }} />{SKINS[k].name}
+          </button>
+        ))}
       </div>
       {!d ? <div style={{ marginTop: 20, color: 'var(--mute)' }}>Loading…</div> : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 22, marginTop: 20 }}>
-          {OPTIONS.map((o) => (
-            <div key={o.name} style={{ width: 920, maxWidth: '100%' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 26, marginTop: 18 }}>
+          {LOOKS.map((o) => (
+            <div key={o.name} style={{ width: 940, maxWidth: '100%' }}>
               <div style={{ color: 'var(--bright)', fontSize: 13, fontWeight: 600 }}>{o.name}</div>
-              <div style={{ color: 'var(--mute)', fontSize: 11, lineHeight: 1.45, marginTop: 2, marginBottom: 6 }}>{o.what}</div>
-              <section className={x.p}>
-                <div className={x.ph}>
-                  <b>MCAP</b><span>1m · last 3h</span>
-                  <FlowLegend variant={o.variant} />
-                </div>
-                <FlowChart minutes={d.xray.minutes} marks={d.xray.marks} ath={d.xray.stats.ath} variant={o.variant} candles={o.candles} />
-              </section>
+              <div style={{ color: 'var(--mute)', fontSize: 11, lineHeight: 1.45, marginTop: 2, marginBottom: 7, maxWidth: 780 }}>{o.what}</div>
+              <PriceChart minutes={d.xray.minutes} marks={d.xray.marks} buyMarks={d.xray.buyMarks ?? []} ath={d.xray.stats.ath} look={o.look} skin={skin} />
             </div>
           ))}
         </div>
