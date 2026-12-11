@@ -202,7 +202,7 @@ const CARD_W = 272;
 // rough card height, to keep it inside the panel
 const cardH = (c: Card) => 44 + (c.sub ? 16 : 0) + c.rows.length * 18 + (c.note ? 16 + Math.ceil(c.note.length / 40) * 16 : 0) + (c.foot ? 30 : 0);
 
-export function Treemap({ d, palette = LOCKED, lines = false, at = null }: { d: Resp; palette?: Palette; lines?: boolean; at?: number | null }) {
+export function Treemap({ d, palette = LOCKED, lines = false, at = null, legend = 'swatches' }: { d: Resp; palette?: Palette; lines?: boolean; at?: number | null; legend?: 'swatches' | 'table' }) {
   const [hov, setHov] = useState<Hover | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const pid = `pool-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -306,10 +306,78 @@ export function Treemap({ d, palette = LOCKED, lines = false, at = null }: { d: 
             {card.foot && <div style={{ color: 'var(--mute)', marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--line)' }}>{card.foot}</div>}
           </div>
         )}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, color: 'var(--mute)', fontSize: 10.5 }}>
+        {legend === 'table' && <div style={{ marginTop: 8 }}><GroupTable d={d} at={at} palette={palette} /></div>}
+        {legend === 'swatches' && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, color: 'var(--mute)', fontSize: 10.5 }}>
           {ORDER.map((k) => <span key={k}>{k === 'pool' && palette.pool ? <svg width={8} height={8} style={{ marginRight: 5, verticalAlign: 'baseline' }}><rect width={8} height={8} fill={C.pool} /><rect width={8} height={8} fill={`url(#${pid})`} /></svg> : <span style={{ display: 'inline-block', width: 8, height: 8, background: C[k], marginRight: 5 }} />}{LABEL[k]}</span>)}
-        </div>
+        </div>}
       </div>
+    </div>
+  );
+}
+
+// ---- the map's groups as rows: one name and one number per group, shared by every view of them ----
+export type GroupRow = { key: GroupKey; label: string; pct: number; d5m: number | null; d15m: number | null; wallets: string; note: string };
+
+const kusd = (v: number) => (v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : `$${(v / 1e3).toFixed(1)}k`);
+
+export function groupRows(d: Resp, at: number | null = null): GroupRow[] {
+  const x = d.xray, c = x.chain;
+  const past = pastMinute(x, at);
+  const gs = groupsOf(x, past);
+  const ws = walletsOf(x, past);
+  const holders = x.stats.holders ?? null;
+  const b = c?.bundle, big = c?.biggest;
+  const tracked = ws.filter((w) => w.g !== 'rest').length;
+  return gs.map((g) => {
+    const wallets =
+      g.key === 'pool' ? ''
+      : g.key === 'launch' ? (b ? String(b.wallets) : '')
+      : g.key === 'dev' ? '1'
+      : g.key === 'top' ? String(ws.filter((w) => w.g === 'top').length)
+      : holders != null ? Math.max(0, holders - tracked - 1).toLocaleString('en-US') : '';
+    const notes: Record<GroupKey, string> = {
+      launch: b ? `bought ${b.boughtPct.toFixed(1)}% in the first 10 s · ${b.soldOut} of ${b.wallets} sold out` : '',
+      top: big && !big.tag ? `biggest holds ${pctTxt(big.pct)}${big.dropIfSoldPct != null ? ` · selling it all moves price −${big.dropIfSoldPct.toFixed(0)}%` : ''}` : '',
+      dev: c?.dev?.boughtPct != null ? `bought ${c.dev.boughtPct.toFixed(2)}% at launch` : '',
+      pool: d.meta.liquidityUsd != null ? `${d.meta.dex ?? 'pool'} · liquidity ${kusd(d.meta.liquidityUsd)}` : (d.meta.dex ?? ''),
+      rest: holders != null ? `${holders.toLocaleString('en-US')} holders in all${x.stats.holdersDelta15m != null ? ` · ${sgn(x.stats.holdersDelta15m, 0)} in 15 min` : ''}` : '',
+    };
+    return { key: g.key, label: LABEL[g.key], pct: g.pct, d5m: g.d5m, d15m: g.d15m, wallets, note: past != null ? '' : notes[g.key] };
+  });
+}
+
+export function Swatch({ k, palette = LOCKED }: { k: GroupKey; palette?: Palette }) {
+  const c = palette.c[k];
+  const bg = k === 'pool' && palette.pool ? `repeating-linear-gradient(45deg, ${c} 0 2px, ${mix(c, '#ffffff', 0.35)} 2px 3.5px)` : c;
+  return <span style={{ display: 'inline-block', width: 8, height: 8, background: bg, flex: 'none' }} />;
+}
+
+export function Chg({ v }: { v: number | null | undefined }) {
+  if (v == null) return <span style={{ color: 'var(--dim)' }}>–</span>;
+  if (Math.abs(v) < 0.005) return <span style={{ color: 'var(--dim)' }}>0.00</span>;
+  return <span style={{ color: v > 0 ? 'var(--buy)' : 'var(--sell)' }}>{sgn(v, 2)}</span>;
+}
+
+// one row per group of the map: wallets, share now, change in 5 and 15 minutes (and a fact, with notes)
+export function GroupTable({ d, at = null, palette = LOCKED, notes = false }: { d: Resp; at?: number | null; palette?: Palette; notes?: boolean }) {
+  const rows = groupRows(d, at);
+  const cols = notes ? 'minmax(120px, 160px) 70px 70px 64px 64px minmax(0, 1fr)' : 'minmax(0, 1fr) 54px 60px 50px 50px';
+  const cell = { textAlign: 'right' as const };
+  return (
+    <div style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums', overflowX: 'auto' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: cols, columnGap: 10, padding: '0 0 4px', color: 'var(--mute)', fontSize: 10, letterSpacing: '.08em', textTransform: 'uppercase', borderBottom: '1px solid var(--line)', minWidth: notes ? 640 : 0 }}>
+        <span>group</span><span style={cell}>wallets</span><span style={cell}>holds</span><span style={cell}>5 min</span><span style={cell}>15 min</span>{notes && <span style={{ paddingLeft: 10 }}>what we know</span>}
+      </div>
+      {rows.map((r) => (
+        <div key={r.key} style={{ display: 'grid', gridTemplateColumns: cols, columnGap: 10, alignItems: 'center', minHeight: 22, borderBottom: '1px solid var(--line2)', minWidth: notes ? 640 : 0 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text)', whiteSpace: 'nowrap' }}><Swatch k={r.key} palette={palette} />{r.label}</span>
+          <span style={{ ...cell, color: 'var(--mute)' }}>{r.wallets || '–'}</span>
+          <span style={{ ...cell, color: 'var(--bright)' }}>{pctTxt(r.pct)}</span>
+          <span style={cell}><Chg v={r.d5m} /></span>
+          <span style={cell}><Chg v={r.d15m} /></span>
+          {notes && <span style={{ paddingLeft: 10, color: 'var(--mute)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.note}</span>}
+        </div>
+      ))}
     </div>
   );
 }
