@@ -2,12 +2,16 @@
 // (down = sold, up = bought) ending in a head and a label. Nothing may overlap:
 // no label, head or stem touches another, and no label or head sits on the price line.
 //
+// 0. One group's moves on the same side within groupPx become one move at the biggest of them,
+//    so no group is named twice in labels next to each other.
 // 1. Stems closer than clusterPx on the same side become one stem whose label lists each group.
 // 2. Biggest first, each stem tries every length (shortest first) and both sides of the stem
 //    for its label, and takes the first spot that is clear.
 // 3. A stem with no clear spot is folded into a same-side neighbour within foldPx, and all is laid
 //    out again. The caller can also widen the price scale and retry before that (see PriceChart).
-// 4. A stem that still has no spot keeps a short label (the % only; the head colour says who),
+// 4. A stem that still has no spot keeps a shorter label: for one group the % only (the head colour
+//    says who); for several groups one line of colour bars and %s (compact), never one % in one
+//    colour for a move several groups made. Failing that,
 //    then just its head. A move is never dropped unless not even a bare head fits anywhere.
 
 export type Side = 'buy' | 'sell';
@@ -17,7 +21,7 @@ export type Line = { g: string; pct: number };
 export type Stem = {
   i: number; x: number; y0: number; y1: number; side: Side; g: string; pct: number;
   lines: Line[]; more: Line | null; // more: the folded remainder, g = '' and pct summed
-  label: Box | null; short: boolean; right: boolean; head: Box; stem: Box;
+  label: Box | null; short: boolean; compact: boolean; right: boolean; head: Box; stem: Box;
 };
 export type StemOpts = {
   left: number; right: number; top: number; bottom: number; // plot area
@@ -26,7 +30,8 @@ export type StemOpts = {
   lineW: (l: Line, side: Side, multi: boolean) => number; // label line width in px
   moreW: (l: Line, side: Side) => number;
   shortW: (pct: number, side: Side) => number; // the short label: the % only
-  lineH?: number; clusterPx?: number; maxLines?: number; foldPx?: number;
+  compactW: (lines: Line[], side: Side) => number; // one line: a colour bar and the % per group
+  lineH?: number; clusterPx?: number; maxLines?: number; foldPx?: number; groupPx?: number;
 };
 
 const GAP_X = 4, GAP_Y = 2, HEAD = 5;
@@ -49,6 +54,22 @@ export function lineHits(b: Box, xs: number[], ys: number[], pad = 3): boolean {
   return false;
 }
 
+/** Same group, same side, within px: one move at the biggest, holding the summed share. */
+export function mergeGroups(evs: StemEv[], px: number): StemEv[] {
+  const left = [...evs].sort((a, b) => b.pct - a.pct);
+  const out: StemEv[] = [];
+  while (left.length) {
+    const big = left.shift()!;
+    let pct = big.pct;
+    for (let k = left.length - 1; k >= 0; k--) {
+      const e = left[k];
+      if (e.side === big.side && e.g === big.g && Math.abs(e.x - big.x) <= px) { pct += e.pct; left.splice(k, 1); }
+    }
+    out.push({ ...big, pct });
+  }
+  return out.sort((a, b) => a.x - b.x);
+}
+
 type Cluster = { i: number; x: number; y: number; side: Side; evs: StemEv[] };
 
 function cluster(evs: StemEv[], px: number): Cluster[] {
@@ -67,6 +88,26 @@ function cluster(evs: StemEv[], px: number): Cluster[] {
     c.i = big.i; c.x = big.x; c.y = big.y;
   }
   return out;
+}
+
+const anchor = (c: Cluster) => {
+  const big = c.evs.reduce((a, b) => (b.pct > a.pct ? b : a));
+  c.i = big.i; c.x = big.x; c.y = big.y;
+};
+/** Stems on the same side that name a common group and stand within px become one. */
+function joinShared(cs: Cluster[], px: number): Cluster[] {
+  for (;;) {
+    let pair: [number, number] | null = null;
+    for (let a = 0; a < cs.length && !pair; a++) for (let b = a + 1; b < cs.length; b++) {
+      if (cs[a].side !== cs[b].side || Math.abs(cs[a].x - cs[b].x) > px) continue;
+      if (cs[a].evs.some((e) => cs[b].evs.some((f) => f.g === e.g))) { pair = [a, b]; break; }
+    }
+    if (!pair) return cs;
+    const [a, b] = pair;
+    cs[a].evs.push(...cs[b].evs);
+    anchor(cs[a]);
+    cs = cs.filter((_, j) => j !== b);
+  }
 }
 
 function linesOf(c: Cluster, maxLines: number) {
@@ -119,8 +160,12 @@ function tryPlace(cs: Cluster[], o: Required<StemOpts>, degrade: boolean): { ste
     const { lines, more } = linesOf(c, o.maxLines);
     const multi = lines.length + (more ? 1 : 0) > 1;
     const pct = tot(c);
-    const full = { w: Math.max(...lines.map((l) => o.lineW(l, c.side, multi)), more ? o.moreW(more, c.side) : 0), h: (lines.length + (more ? 1 : 0)) * o.lineH, short: false };
-    const modes = degrade ? [full, { w: o.shortW(pct, c.side), h: o.lineH, short: true }] : [full];
+    const full = { w: Math.max(...lines.map((l) => o.lineW(l, c.side, multi)), more ? o.moreW(more, c.side) : 0), h: (lines.length + (more ? 1 : 0)) * o.lineH, short: false, compact: false };
+    const all = more ? [...lines, more] : lines;
+    const fallback = multi
+      ? { w: o.compactW(all, c.side), h: o.lineH, short: false, compact: true }
+      : { w: o.shortW(pct, c.side), h: o.lineH, short: true, compact: false };
+    const modes = degrade ? [full, fallback] : [full];
     const sides = c.x < mid ? [true, false] : [false, true];
     const base = (g: { y1: number; head: Box; body: Box }) => ({ i: c.i, x: c.x, y0: c.y, y1: g.y1, side: c.side, g: lines[0].g, pct, lines, more, head: g.head, stem: g.body });
     let got: Stem | null = null;
@@ -140,14 +185,14 @@ function tryPlace(cs: Cluster[], o: Required<StemOpts>, degrade: boolean): { ste
           if (placed.some((p) => boxesHit(p, label))) continue;
           if (stemsPlaced.some((s) => boxesHit(s, label, 2, 0))) continue;
           if (othersHit(k, label, GAP_X, GAP_Y)) continue;
-          got = { ...base(g), label, short: mode.short, right };
+          got = { ...base(g), label, short: mode.short, compact: mode.compact, right };
           break;
         }
       }
       if (got) break;
     }
     // 3. no room for any label: the reserved bare stem and head, which nothing else was allowed to touch
-    if (!got && degrade && reserve[k]) got = { ...base(reserve[k]!), label: null, short: true, right: true };
+    if (!got && degrade && reserve[k]) got = { ...base(reserve[k]!), label: null, short: true, compact: false, right: true };
     if (!got) { failed.push(k); continue; }
     if (got.label) placed.push(got.label);
     placed.push(got.head);
@@ -161,8 +206,8 @@ const tot = (c: Cluster) => c.evs.reduce((s, e) => s + e.pct, 0);
 
 /** Lay out stems. fold=false: one plain pass that reports failures (the caller may widen the scale first). */
 export function layoutStems(evs: StemEv[], opts: StemOpts, fold = true): { stems: Stem[]; failed: number } {
-  const o: Required<StemOpts> = { lineH: 12, clusterPx: 14, maxLines: 3, foldPx: 60, ...opts };
-  let cs = cluster(evs, o.clusterPx);
+  const o: Required<StemOpts> = { lineH: 12, clusterPx: 14, maxLines: 4, foldPx: 60, groupPx: 80, ...opts };
+  let cs = joinShared(cluster(mergeGroups(evs, o.groupPx), o.clusterPx), o.groupPx);
   const done = (r: { stems: (Stem | null)[]; failed: number[] }) => ({ stems: r.stems.filter((s): s is Stem => !!s), failed: r.failed.length });
   for (;;) {
     const r = tryPlace(cs, o, false);
@@ -180,9 +225,8 @@ export function layoutStems(evs: StemEv[], opts: StemOpts, fold = true): { stems
     const [f, k] = pick;
     const into = cs[k];
     into.evs.push(...cs[f].evs);
-    const big = into.evs.reduce((a, b) => (b.pct > a.pct ? b : a));
-    into.i = big.i; into.x = big.x; into.y = big.y;
-    cs = cs.filter((_, j) => j !== f);
+    anchor(into);
+    cs = joinShared(cs.filter((_, j) => j !== f), o.groupPx);
   }
 }
 

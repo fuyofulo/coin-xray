@@ -1,20 +1,16 @@
 'use client';
 
-// Price chart options on the example coin. Design review page, not linked from the app.
+// The stems price chart on the example coin and on a made-up crowded coin. Design review page, not linked from the app.
 // The supply section under the chart is designed separately, later.
 
 import { useEffect, useState } from 'react';
-import { PriceChart, SKINS, type PriceLook, type SkinKey } from '../../components/PriceChart';
+import { PriceChart, SKINS, type SkinKey } from '../../components/PriceChart';
+import { crowdedExample } from '@/lib/crowdedExample';
 import type { Resp } from '../../components/SupplyOptions';
 import x from '../../components/x.module.css';
 
-const LOOKS: { name: string; what: string; look: PriceLook }[] = [
-  { name: 'A · stems', what: 'A stem hangs from the price where a big wallet moved: down means they sold, up means they bought. Its length grows with the share of supply, and the end says who and how much.', look: 'stems' },
-  { name: 'B · big-wallet tape', what: 'A strip under the price replaces volume. Big buys rise above the middle line, big sales drop below it, coloured by who, sized by share of supply.', look: 'tape' },
-  { name: 'C · flags', what: 'Each move gets a chip above the chart in words: filled when they sold, outlined when they bought, with a hairline down to the moment on the price.', look: 'flags' },
-  { name: 'D · the line tells', what: 'No markers. The price line itself turns red over the minutes a big wallet sold and blue where one bought, with a short caption naming who.', look: 'line' },
-];
 const SKIN_KEYS = Object.keys(SKINS) as SkinKey[];
+const CROWD = crowdedExample();
 
 export default function ChartLab() {
   const [d, setD] = useState<Resp | null>(null);
@@ -22,9 +18,9 @@ export default function ChartLab() {
   useEffect(() => { fetch('/api/xray/demo').then((r) => r.json()).then(setD); }, []);
   return (
     <div className={x.page} style={{ padding: 16 }}>
-      <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Price chart options · example coin</div>
+      <div style={{ color: 'var(--bright)', fontSize: 14, fontWeight: 600 }}>Price chart · stems</div>
       <div style={{ color: 'var(--mute)', marginTop: 4, maxWidth: 780, lineHeight: 1.5 }}>
-        Four ways to show where a big wallet bought or sold. A big move is one wallet buying or selling at least 0.5% of supply within a minute; moves by the same group a minute or two apart count as one. Colour says who (supply map colours). Hover, or click the chart and use the arrow keys, to see each wallet.
+        A stem hangs from the price where a big wallet moved: down means they sold, up means they bought. A big move is one wallet buying or selling at least 0.5% of supply within a minute. Colour says who. Labels never overlap; moves by one group close together share one stem, so each group is named once per stretch. Hover, or click the chart and use the arrow keys, to see each wallet.
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 14 }}>
         <span style={{ color: 'var(--mute)', fontSize: 11 }}>background</span>
@@ -37,11 +33,15 @@ export default function ChartLab() {
       </div>
       {!d ? <div style={{ marginTop: 20, color: 'var(--mute)' }}>Loading…</div> : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 26, marginTop: 18 }}>
-          {LOOKS.map((o) => (
-            <div key={o.name} style={{ width: 940, maxWidth: '100%' }}>
+          {[
+            { name: 'Example coin', what: 'The demo coin from the indexer.', w: 940, data: { minutes: d.xray.minutes, marks: d.xray.marks, buyMarks: d.xray.buyMarks ?? [], ath: d.xray.stats.ath } },
+            { name: 'Crowded · EXAMPLE, made-up moves', what: '28 big moves packed into bunches: sales and buys in the same minutes, every group, the same group selling again ten minutes later.', w: 940, data: CROWD },
+            { name: 'Crowded at phone width · EXAMPLE', what: 'The same made-up coin at 400 px.', w: 400, data: CROWD },
+          ].map((o) => (
+            <div key={o.name} style={{ width: o.w, maxWidth: '100%' }}>
               <div style={{ color: 'var(--bright)', fontSize: 13, fontWeight: 600 }}>{o.name}</div>
               <div style={{ color: 'var(--mute)', fontSize: 11, lineHeight: 1.45, marginTop: 2, marginBottom: 7, maxWidth: 780 }}>{o.what}</div>
-              <PriceChart minutes={d.xray.minutes} marks={d.xray.marks} buyMarks={d.xray.buyMarks ?? []} ath={d.xray.stats.ath} look={o.look} skin={skin} />
+              <PriceChart minutes={o.data.minutes} marks={o.data.marks} buyMarks={o.data.buyMarks} ath={o.data.ath} look="stems" skin={skin} />
             </div>
           ))}
         </div>

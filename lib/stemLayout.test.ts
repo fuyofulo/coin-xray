@@ -35,6 +35,7 @@ export function chartFor(seed: number, width = 880, n = 180, pad = STEM_PADS[0])
     lineW: (l, _s, multi) => (l.g.length + 7) * 6.1 + (multi ? 11 : 0),
     moreW: () => 13 * 6.1,
     shortW: () => 6 * 6.1,
+    compactW: (ls) => ls.reduce((w, l) => w + 9 + `−${l.pct.toFixed(1)}%`.length * 6.1, 0),
   };
   return { evs, o };
 }
@@ -114,4 +115,38 @@ describe('stem layout', () => {
     expect(stems[0].lines.map((l) => l.g)).toEqual(['top', 'launch']);
     expect(stems[0].i).toBe(100);
   });
+
+  it('names a group once among stems next to each other (example coin case)', () => {
+    const { o } = chartFor(7);
+    const ev = (i: number, g: string, pct: number): StemEv => ({ i, x: o.xs[i], y: o.ys[i], side: 'sell', g, pct });
+    // launch buyers sell 1.2% at minute 140, then 0.74% at 152 next to a top-10 sale of 2%
+    const { stems } = layoutStems([ev(140, 'launch', 1.2), ev(151, 'top', 2), ev(152, 'launch', 0.74)], o);
+    const named = stems.flatMap((s) => s.lines.map((l) => l.g));
+    expect(named.filter((g) => g === 'launch')).toHaveLength(1);
+    const launch = stems.find((s) => s.lines.some((l) => l.g === 'launch'))!;
+    expect(launch.lines.find((l) => l.g === 'launch')!.pct).toBeCloseTo(1.94, 6);
+  });
+
+  it('never names one group twice on stems close together, on 1,000 random charts', () => {
+    for (let seed = 1; seed <= 1000; seed++) {
+      const { stems } = fitStems((p) => chartFor(seed, 880, 180, p));
+      for (let a = 0; a < stems.length; a++) for (let b = a + 1; b < stems.length; b++) {
+        const A = stems[a], B = stems[b];
+        if (A.side !== B.side || !A.label || !B.label) continue;
+        const shared = A.lines.some((l) => B.lines.some((m) => m.g === l.g));
+        if (shared) expect(Math.abs(A.x - B.x), `seed ${seed}`).toBeGreaterThan(50);
+      }
+    }
+  }, 30_000);
+
+  it('never shows one % in one colour for a move several groups made', () => {
+    let compact = 0;
+    for (let seed = 1; seed <= 1000; seed++) {
+      for (const width of [480, 880]) {
+        const { stems } = fitStems((p) => chartFor(seed, width, 180, p));
+        for (const s of stems) if (s.lines.length > 1) { expect(s.short && !!s.label).toBe(false); if (s.compact) compact++; }
+      }
+    }
+    console.log(`compact labels: ${compact}`);
+  }, 30_000);
 });

@@ -5,7 +5,7 @@
 // surfaces (skin), so the owner can pick both. Who moved wears the supply map's colours; whether
 // they bought or sold is said by shape and words, never by colour alone.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { BuyMark, GroupKey, Mark, Minute, Trader } from '@/lib/types';
 import { LOCKED } from './SupplyOptions';
 import x from './x.module.css';
@@ -100,6 +100,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(880);
   const [hover, setHover] = useState<number | null>(null);
+  const uid = useId().replace(/:/g, '');
 
   useEffect(() => {
     const el = wrap.current;
@@ -172,6 +173,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
         lineW: (l, side, multi) => `${WHO[l.g as GroupKey]} ${side === 'sell' ? '−' : '+'}${pc(l.pct)}`.length * CW + (multi ? 11 : 0),
         moreW: (l, side) => `others ${side === 'sell' ? '−' : '+'}${pc(l.pct)}`.length * CW + 11,
         shortW: (pct) => `−${pc(pct)}`.length * CW,
+        compactW: (ls) => ls.reduce((s, l) => s + 7 + `−${pc(l.pct)}`.length * CW + 8, 0) - 8,
       },
     };
   }) : null;
@@ -225,16 +227,41 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
           const lb = st.label;
           return (
             <g key={`h${st.i}${st.side}`}>
+              {/* the head: one colour, or for a stem several groups made, a band per group sized by its share */}
               <rect x={st.x - 4.5} y={st.y1 - 4.5} width={9} height={9} rx={st.side === 'sell' ? 1.5 : 4.5} fill={COL[st.g as GroupKey]} stroke={S.bg} strokeWidth={2} />
+              {multi && (() => {
+                const id = `${uid}h${st.i}${st.side}`;
+                let y = st.y1 - 4.5;
+                return (
+                  <g clipPath={`url(#${id})`}>
+                    <clipPath id={id}><rect x={st.x - 4.5} y={st.y1 - 4.5} width={9} height={9} rx={st.side === 'sell' ? 1.5 : 4.5} /></clipPath>
+                    {rows.map((r, j) => { const h = (9 * r.pct) / st.pct; const el = <rect key={j} x={st.x - 4.5} y={y} width={9} height={h} fill={r.col} />; y += h; return el; })}
+                  </g>
+                );
+              })()}
               {lb && st.short && (
                 <text x={st.right ? lb.x0 : lb.x1} y={lb.y0 + 9.5} textAnchor={st.right ? 'start' : 'end'} fontSize={10} fontWeight={700} fill={sideCol(st.side)} {...halo}>{sign(st.side)}{pc(st.pct)}</text>
               )}
-              {lb && !st.short && !multi && (
+              {lb && !st.short && !st.compact && !multi && (
                 <text x={st.right ? lb.x0 : lb.x1} y={lb.y0 + 9.5} textAnchor={st.right ? 'start' : 'end'} fontSize={10} fill={S.text} {...halo}>
                   {rows[0].name} <tspan fill={sideCol(st.side)} fontWeight={700}>{sign(st.side)}{pc(rows[0].pct)}</tspan>
                 </text>
               )}
-              {lb && !st.short && multi && rows.map((r, j) => (
+              {lb && st.compact && (() => {
+                let cx = lb.x0;
+                return rows.map((r, j) => {
+                  const t = `${sign(st.side)}${pc(r.pct)}`;
+                  const el = (
+                    <g key={j}>
+                      <rect x={cx} y={lb.y0 + 1.5} width={3} height={9} rx={1} fill={r.col} />
+                      <text x={cx + 7} y={lb.y0 + 9.5} fontSize={10} fontWeight={700} fill={sideCol(st.side)} {...halo}>{t}</text>
+                    </g>
+                  );
+                  cx += 7 + t.length * CW + 8;
+                  return el;
+                });
+              })()}
+              {lb && !st.short && !st.compact && multi && rows.map((r, j) => (
                 <g key={j}>
                   <rect x={lb.x0 + 2} y={lb.y0 + j * 12 + 1.5} width={3} height={9} rx={1} fill={r.col} />
                   <text x={lb.x0 + 11} y={lb.y0 + j * 12 + 9.5} fontSize={10} fill={S.text} {...halo}>
@@ -416,14 +443,14 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
 
           {look !== 'tape' && lowLayer}
 
-          {tIdx.map((i) => <text key={i} x={xi(i)} y={axTop + 14} fill={S.axis} fontSize={10} textAnchor="middle">{hm(minutes[i].t)}</text>)}
+          {tIdx.map((i) => <text key={i} x={Math.max(L + 16, xi(i))} y={axTop + 14} fill={S.axis} fontSize={10} textAnchor="middle">{hm(minutes[i].t)}</text>)}
 
           {h != null && (
             <g pointerEvents="none">
               <line x1={xi(h)} x2={xi(h)} y1={priceTop} y2={axTop} stroke={S.axis} strokeOpacity={0.8} />
               <circle cx={xi(h)} cy={closes[h]} r={4} fill={S.price} stroke={S.bg} strokeWidth={2} />
               <rect x={xi(h) - 22} y={axTop + 2} width={44} height={16} rx={3} fill={S.line} />
-              <text x={xi(h)} y={axTop + 14} fill={S.bright} fontSize={10} textAnchor="middle">{hm(minutes[h].t)}</text>
+              <text x={Math.min(w - R - 16, Math.max(L + 16, xi(h)))} y={axTop + 14} fill={S.bright} fontSize={10} textAnchor="middle">{hm(minutes[h].t)}</text>
             </g>
           )}
         </svg>
