@@ -18,7 +18,7 @@ const SKIN_KEYS = Object.keys(SKINS) as SkinKey[];
 
 export default function ChartLab() {
   const [d, setD] = useState<Resp | null>(null);
-  const [skin, setSkin] = useState<SkinKey>('ink');
+  const [skin, setSkin] = useState<SkinKey>('graphite');
   useEffect(() => { fetch('/api/xray/demo').then((r) => r.json()).then(setD); }, []);
   return (
     <div className={x.page} style={{ padding: 16 }}>

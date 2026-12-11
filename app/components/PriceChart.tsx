@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import type { BuyMark, GroupKey, Mark, Minute, Trader } from '@/lib/types';
 import { LOCKED } from './SupplyOptions';
 import x from './x.module.css';
+import { fitStems, type Box } from '@/lib/stemLayout';
 
 export type PriceLook = 'stems' | 'tape' | 'flags' | 'line';
 export type SkinKey = 'ink' | 'navy' | 'graphite' | 'paper';
@@ -90,7 +91,6 @@ function moves(marks: Mark[], buyMarks: BuyMark[], n: number) {
 }
 
 // greedy label placement: biggest move first, skip a label that would overlap one already placed
-type Box = { x0: number; x1: number; y0: number; y1: number };
 const hits = (a: Box, b: Box) => a.x0 < b.x1 + 4 && b.x0 < a.x1 + 4 && a.y0 < b.y1 + 2 && b.y0 < a.y1 + 2;
 
 type Props = { minutes: Minute[]; marks: Mark[]; buyMarks: BuyMark[]; ath: number | null; look: PriceLook; skin: SkinKey; title?: string };
@@ -150,10 +150,35 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
   const showAth = ath != null && ath > 0 && ath <= hi * 1.25;
   if (showAth && ath! > hi) hi = ath!;
   const span = hi - lo || hi * 0.1 || 1;
-  // stems hang below the line, so leave room under the lowest close
-  lo = Math.max(0, lo - span * (look === 'stems' ? 0.22 : 0.08));
-  hi += span * (look === 'stems' ? 0.14 : 0.08);
-  const py = (v: number) => priceTop + PH - ((v - lo) / (hi - lo)) * PH;
+  const lo0 = lo, hi0 = hi;
+  const scale = (pad: { lo: number; hi: number }) => {
+    const a = Math.max(0, lo0 - span * pad.lo), b = hi0 + span * pad.hi;
+    return (v: number) => priceTop + PH - ((v - a) / (b - a)) * PH;
+  };
+  const pyFor = (pad: { lo: number; hi: number }) => {
+    const f = scale(pad);
+    return { f, closes: minutes.map((m) => f(m.mcap)) };
+  };
+  const athW = (t: string) => t.length * 5.8;
+  // stems: lay out every stem so nothing overlaps, widening the price scale if they need room
+  const stemFit = look === 'stems' ? fitStems((pad) => {
+    const { f, closes: ys } = pyFor(pad);
+    const obstacles: Box[] = [{ x0: w - R + 2, x1: w, y0: ys[n - 1] - 9, y1: ys[n - 1] + 9 }];
+    if (showAth) obstacles.push({ x0: L + 4, x1: L + 4 + athW(`ath ${usd(ath!)}`), y0: f(ath!) - 14, y1: f(ath!) - 1 });
+    return {
+      evs: merged.map((e) => ({ i: e.i, x: xi(e.i), y: ys[e.i], side: e.side, g: e.g, pct: e.pct })),
+      o: {
+        left: L + 2, right: w - R - 4, top: priceTop, bottom: priceTop + PH, xs, ys, obstacles,
+        lineW: (l, side, multi) => `${WHO[l.g as GroupKey]} ${side === 'sell' ? '−' : '+'}${pc(l.pct)}`.length * CW + (multi ? 11 : 0),
+        moreW: (l, side) => `others ${side === 'sell' ? '−' : '+'}${pc(l.pct)}`.length * CW + 11,
+        shortW: (pct) => `−${pc(pct)}`.length * CW,
+      },
+    };
+  }) : null;
+  const pad = stemFit?.pad ?? { lo: 0.08, hi: 0.08 };
+  lo = Math.max(0, lo0 - span * pad.lo);
+  hi = hi0 + span * pad.hi;
+  const py = scale(pad);
   const pTicks = ticks(lo, hi, 4);
   const closes = minutes.map((m) => py(m.mcap));
   const last = minutes[n - 1];
@@ -186,42 +211,40 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
   let marksLayer: ReactNode = null;
   let priceLine: ReactNode = <path d={linePath(xs, closes)} fill="none" stroke={S.price} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />;
 
-  if (look === 'stems') {
-    // a stem from the price: down = sold, up = bought; length grows with the share moved
-    const geo = byBig.map((e) => {
-      const x0 = xi(e.i), y0 = closes[e.i];
-      const len = Math.max(16, Math.min(54, 12 + e.pct * 10));
-      const dir = e.side === 'sell' ? 1 : -1;
-      const y1 = Math.max(priceTop + 6, Math.min(priceTop + PH - 4, y0 + dir * len));
-      return { e, x0, y0, y1 };
-    });
-    // stem ends first, so no label covers one
-    for (const g of geo) placed.push({ x0: g.x0 - 5, x1: g.x0 + 5, y0: g.y1 - 5, y1: g.y1 + 5 });
-    const items = geo.map((g) => {
-      const label = `${WHO[g.e.g]} ${g.e.side === 'sell' ? '−' : '+'}${pc(g.e.pct)}`;
-      const lw = label.length * CW;
-      const rBox: Box = { x0: g.x0 + 8, x1: g.x0 + 8 + lw, y0: g.y1 - 6, y1: g.y1 + 6 };
-      const lBox: Box = { x0: g.x0 - 8 - lw, x1: g.x0 - 8, y0: g.y1 - 6, y1: g.y1 + 6 };
-      const ok = (b: Box) => b.x0 > L && b.x1 < w - R - 4 && !placed.some((p) => p !== undefined && hits(p, b) && !(p.x0 === g.x0 - 5 && p.y0 === g.y1 - 5));
-      const right = ok(rBox) ? true : ok(lBox) ? false : null;
-      if (right != null) placed.push(right ? rBox : lBox);
-      return { ...g, right: right ?? true, show: right != null };
-    });
+  if (look === 'stems' && stemFit) {
+    // a stem from the price: down = sold, up = bought; laid out by lib/stemLayout so nothing overlaps
+    const sign = (sd: 'buy' | 'sell') => (sd === 'sell' ? '−' : '+');
     marksLayer = (
       <g>
-        {items.map(({ e, x0, y0, y1 }) => (
-          <line key={`s${e.i}${e.g}${e.side}`} x1={x0} x2={x0} y1={y0} y2={y1} stroke={COL[e.g]} strokeWidth={2} strokeLinecap="round" />
+        {stemFit.stems.map((st) => (
+          <line key={`s${st.i}${st.side}`} x1={st.x} x2={st.x} y1={st.y0} y2={st.y1} stroke={COL[st.g as GroupKey]} strokeWidth={2} strokeLinecap="round" />
         ))}
-        {items.map(({ e, x0, y1, right, show }) => (
-          <g key={`h${e.i}${e.g}${e.side}`}>
-            <rect x={x0 - 4.5} y={y1 - 4.5} width={9} height={9} rx={e.side === 'sell' ? 1.5 : 4.5} fill={COL[e.g]} stroke={S.bg} strokeWidth={2} />
-            {show && (
-              <text x={right ? x0 + 9 : x0 - 9} y={y1 + 3.5} textAnchor={right ? 'start' : 'end'} fontSize={10} fill={S.text} {...halo}>
-                {WHO[e.g]} <tspan fill={sideCol(e.side)} fontWeight={700}>{e.side === 'sell' ? '−' : '+'}{pc(e.pct)}</tspan>
-              </text>
-            )}
-          </g>
-        ))}
+        {stemFit.stems.map((st) => {
+          const multi = st.lines.length + (st.more ? 1 : 0) > 1;
+          const rows = [...st.lines.map((l) => ({ ...l, name: WHO[l.g as GroupKey], col: COL[l.g as GroupKey] })), ...(st.more ? [{ ...st.more, name: 'others', col: S.axis }] : [])];
+          const lb = st.label;
+          return (
+            <g key={`h${st.i}${st.side}`}>
+              <rect x={st.x - 4.5} y={st.y1 - 4.5} width={9} height={9} rx={st.side === 'sell' ? 1.5 : 4.5} fill={COL[st.g as GroupKey]} stroke={S.bg} strokeWidth={2} />
+              {lb && st.short && (
+                <text x={st.right ? lb.x0 : lb.x1} y={lb.y0 + 9.5} textAnchor={st.right ? 'start' : 'end'} fontSize={10} fontWeight={700} fill={sideCol(st.side)} {...halo}>{sign(st.side)}{pc(st.pct)}</text>
+              )}
+              {lb && !st.short && !multi && (
+                <text x={st.right ? lb.x0 : lb.x1} y={lb.y0 + 9.5} textAnchor={st.right ? 'start' : 'end'} fontSize={10} fill={S.text} {...halo}>
+                  {rows[0].name} <tspan fill={sideCol(st.side)} fontWeight={700}>{sign(st.side)}{pc(rows[0].pct)}</tspan>
+                </text>
+              )}
+              {lb && !st.short && multi && rows.map((r, j) => (
+                <g key={j}>
+                  <rect x={lb.x0 + 2} y={lb.y0 + j * 12 + 1.5} width={3} height={9} rx={1} fill={r.col} />
+                  <text x={lb.x0 + 11} y={lb.y0 + j * 12 + 9.5} fontSize={10} fill={S.text} {...halo}>
+                    {r.name} <tspan fill={sideCol(st.side)} fontWeight={700}>{sign(st.side)}{pc(r.pct)}</tspan>
+                  </text>
+                </g>
+              ))}
+            </g>
+          );
+        })}
       </g>
     );
   } else if (look === 'flags') {
