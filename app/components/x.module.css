@@ -43,7 +43,16 @@
 .lock b { color: var(--text); font-weight: 600; }
 
 /* chart */
-.chart { position: relative; }
+.chart { position: relative; outline: none; touch-action: pan-y; }
+.chart:focus-visible { box-shadow: inset 0 0 0 1px var(--input); }
+.tip { position: absolute; width: 224px; pointer-events: none; background: #11161d; border: 1px solid #2a3340; box-shadow: 0 8px 24px rgba(0,0,0,.45); padding: 8px 10px; font-size: 11px; color: var(--text); z-index: 5; }
+.tipHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; color: var(--mute); }
+.tipHead b { color: var(--bright); font-size: 13px; font-weight: 700; }
+.tipRow { display: flex; justify-content: space-between; gap: 10px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tipRow > span:first-child { color: var(--mute); display: inline-flex; align-items: center; gap: 6px; }
+.tipRow i { width: 10px; height: 2px; display: inline-block; }
+.tipRow em { font-style: normal; }
+.tipGroup { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 4px; }
 .chartBox { height: 380px; width: 100%; }
 .axis { position: absolute; font-size: 10px; color: var(--dim); white-space: nowrap; }
 .markTag { position: absolute; transform: translate(-50%, -150%); background: #2e2310; color: var(--mark); }
