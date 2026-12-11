@@ -13,7 +13,11 @@ const SKIN_KEYS = Object.keys(SKINS) as SkinKey[];
 const CROWD = crowdedExample();
 
 const OPTIONS: { look: PriceLook; name: string; what: string }[] = [
-  { look: 'whobox', name: 'Who in the hover box', what: 'The line stays thin and takes a group\u2019s colour where it moved. Point at (or tap) a coloured stretch, within 2 minutes is enough: the hover box adds who moved in that burst, group by group (\u201ctop 10 sold 5.2%\u201d). Groups only, no wallet addresses. No pills on the chart.' },
+  { look: 'whobox', name: 'A \u00b7 Now: coloured stretches of the line', what: 'The thin line takes a group\u2019s colour over the minutes it moved. Hover a stretch: the box says who, group by group.' },
+  { look: 'glow', name: 'B \u00b7 Glow', what: 'The same thin line, with a soft halo of the group\u2019s colour around each coloured stretch, so it shows from across the screen without the line getting thicker.' },
+  { look: 'column', name: 'C \u00b7 Colour wash behind the minutes', what: 'A faint band of the group\u2019s colour runs from the top of the chart down through the volume, behind the minutes it moved. The line itself is unchanged; the band marks when.' },
+  { look: 'quiet', name: 'D \u00b7 Grey line, colours brightest', what: 'The price line is a calm grey instead of near-white, so the coloured stretches are the brightest thing on the chart. Colours stay full strength.' },
+  { look: 'volcol', name: 'E \u00b7 Volume bars in colour too', what: 'The line as now, and in the minutes big wallets moved, that minute\u2019s volume bar takes the groups\u2019 colours (split by their shares) instead of blue and red. Colour shows twice: on the price and in the volume.' },
 ];
 
 export default function ChartLab() {

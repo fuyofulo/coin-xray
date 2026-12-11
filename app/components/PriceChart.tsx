@@ -11,7 +11,9 @@ import { LOCKED } from './SupplyOptions';
 import x from './x.module.css';
 import { fitStems, type Box } from '@/lib/stemLayout';
 
-export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol' | 'badges' | 'pills' | 'pillsHover' | 'whobox';
+export type PriceLook = 'stems' | 'tape' | 'flags' | 'line' | 'paint' | 'lanes' | 'whovol' | 'badges' | 'pills' | 'pillsHover' | 'whobox' | 'glow' | 'column' | 'quiet' | 'volcol';
+// the looks that say who moved inside the hover box; they differ only in how the colour shows
+const BOXLOOKS: PriceLook[] = ['whobox', 'glow', 'column', 'quiet', 'volcol'];
 export type SkinKey = 'ink' | 'navy' | 'graphite' | 'paper';
 
 type Skin = { name: string; bg: string; head: string; line: string; grid: string; axis: string; text: string; bright: string; price: string; buy: string; sell: string; tip: string; onChip: string };
@@ -404,7 +406,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     );
   }
 
-  if (look === 'badges' || look === 'pills' || look === 'pillsHover' || look === 'whobox') {
+  if (look === 'badges' || look === 'pills' || look === 'pillsHover' || BOXLOOKS.includes(look)) {
     // the line keeps its width; over a minute a group moved it simply takes that group's colour.
     // Each burst (one side, moves no more than 2 minutes apart) gets a tag that names who and says
     // sold or bought: letter badges + total (badges), or one worded pill per group (pills).
@@ -426,7 +428,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     const ranked = [...bursts].sort((a, b) => b.tot - a.tot);
     const gap = (b: Burst) => (hover == null ? Infinity : hover < b.i0 ? b.i0 - hover : hover > b.i1 ? hover - b.i1 : 0);
     const near = ranked.filter((b) => gap(b) <= 2).sort((a, b) => gap(a) - gap(b))[0];
-    const shown = look === 'whobox' ? [] : look === 'badges' ? ranked : [...new Set([look === 'pills' ? ranked[0] : undefined, near].filter((b): b is Burst => !!b))];
+    const shown = BOXLOOKS.includes(look) ? [] : look === 'badges' ? ranked : [...new Set([look === 'pills' ? ranked[0] : undefined, near].filter((b): b is Burst => !!b))];
     // the hover box (HTML, 224 px wide) sits beside the pointer; the hovered pills step around it
     const tipBox = (): Box | null => {
       if (hover == null) return null;
@@ -470,8 +472,17 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
       <g>
         <defs>
           {bands.map((b) => <clipPath key={b.k} id={`${uid}q${b.k}`}><rect x={b.x0} y={priceTop - 30} width={b.x1 - b.x0} height={PH + 60} /></clipPath>)}
+          {look === 'glow' && <filter id={`${uid}glow`} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={4} /></filter>}
         </defs>
-        <path d={full} fill="none" stroke={S.price} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
+        {/* column: a faint wash of the group's colour behind the minutes it moved, price to volume */}
+        {look === 'column' && bands.map((b) => <rect key={`w${b.k}`} x={b.x0} y={priceTop} width={b.x1 - b.x0} height={volTop + VH - priceTop} fill={b.col} opacity={0.16} />)}
+        {/* glow: a soft blurred halo of the colour under the thin line */}
+        {look === 'glow' && (
+          <g filter={`url(#${uid}glow)`}>
+            {bands.map((b) => <path key={`g${b.k}`} d={full} clipPath={`url(#${uid}q${b.k})`} fill="none" stroke={b.col} strokeWidth={9} strokeLinejoin="round" />)}
+          </g>
+        )}
+        <path d={full} fill="none" stroke={look === 'quiet' ? S.axis : S.price} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
         {bands.map((b) => <path key={b.k} d={full} clipPath={`url(#${uid}q${b.k})`} fill="none" stroke={b.col} strokeWidth={1.75} strokeLinejoin="round" />)}
       </g>
     );
@@ -636,6 +647,16 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
           const b = (m.buyUsd / vMax) * VH, s = (m.sellUsd / vMax) * VH;
           if (b + s < 0.5) return null;
           const base = volTop + VH;
+          const evs = look === 'volcol' ? raw.filter((e) => e.i === i).sort((p, q) => LEGEND.indexOf(p.g) - LEGEND.indexOf(q.g)) : [];
+          if (evs.length) {
+            const tot = evs.reduce((a, e) => a + e.pct, 0);
+            let y = base - b - s;
+            return (
+              <g key={m.t}>
+                {evs.map((e, j) => { const hh = ((b + s) * e.pct) / tot; const r = <rect key={j} x={xi(i) - barW / 2} y={y} width={barW} height={hh} fill={COL[e.g]} />; y += hh; return r; })}
+              </g>
+            );
+          }
           return (
             <g key={m.t}>
               <rect x={xi(i) - barW / 2} y={base - b} width={barW} height={b} fill={S.buy} opacity={0.45} />
@@ -654,7 +675,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
   const here = h != null ? raw.filter((e) => e.i === h) : [];
   // whobox: the hover box names who moved in the burst nearest the pointer (within 2 minutes)
   const boxBursts = (() => {
-    if (look !== 'whobox' || h == null) return [];
+    if (!BOXLOOKS.includes(look) || h == null) return [];
     const near = burstsOf(raw).filter((b) => gapTo(b, h) <= 2);
     const best = Math.min(...near.map((b) => gapTo(b, h)));
     return near.filter((b) => gapTo(b, h) === best).sort((a, b) => b.tot - a.tot);
@@ -741,7 +762,7 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
                 </div>
               );
             })}
-            {look !== 'whobox' && here.length > 0 && (
+            {!BOXLOOKS.includes(look) && here.length > 0 && (
               <div className={x.tipGroup} style={{ borderColor: S.line }}>
                 {here.flatMap((e) => hereWho(e).map((t) => (
                   <div key={`${e.side}${t.wallet}`} className={x.tipRow}>
