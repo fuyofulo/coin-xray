@@ -304,7 +304,8 @@ function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[
 }
 
 // ---- supply map ----------------------------------------------------------------
-export function SupplyMap({ d }: { d: Resp }) {
+// sep: how neighbouring cells are told apart (see SupplyOptions): gap | tone | cushion | grouped
+export function SupplyMap({ d, sep = 'gap' }: { d: Resp; sep?: 'gap' | 'tone' | 'cushion' | 'grouped' }) {
   const { xray, meta } = d;
   const order: GroupKey[] = ['pool', 'launch', 'top', 'dev', 'rest'];
   const groups = order.map((k) => xray.groups.find((g) => g.key === k) ?? { key: k, pct: 0, d5m: 0, d15m: 0 });
@@ -321,14 +322,14 @@ export function SupplyMap({ d }: { d: Resp }) {
     const n = Math.round(f.pct);
     if (n > 0) rings.set(f.to, [...(rings.get(f.to) ?? []), { from: f.from, n }]);
   }
-  const cells: { bg: string; ring: string }[] = [];
+  const cells: { g: GroupKey; bg: string; ring: string }[] = [];
   groups.forEach((g, gi) => {
     const rs = [...(rings.get(g.key) ?? [])];
     for (let c = 0; c < base[gi]; c++) {
       let ring = 'none';
       const r = rs[0];
       if (r) { ring = `inset 0 0 0 2px ${GROUP[r.from].color}`; if (--r.n <= 0) rs.shift(); }
-      cells.push({ bg: GROUP[g.key].color, ring });
+      cells.push({ g: g.key, bg: GROUP[g.key].color, ring });
     }
   });
   const subOf = (k: GroupKey) =>
@@ -340,7 +341,7 @@ export function SupplyMap({ d }: { d: Resp }) {
   const maxFlow = Math.max(0.01, ...xray.flows15m.map((f) => f.pct));
   return (
     <div className={x.map}>
-      <div className={x.cells}>{cells.map((c, i) => <div key={i} style={{ background: c.bg, boxShadow: c.ring }} />)}</div>
+      <div className={x.cells} style={sep === 'gap' ? undefined : { gap: 0 }}>{cells.map((c, i) => <div key={i} style={cellStyle(cells, i, sep)} />)}</div>
       <div className={x.groups}>
         <div className={`${x.tr} ${x.gr} ${x.k}`}><span /><span>group</span><span className={x.num}>now</span><span className={x.num}>5m</span><span className={x.num}>15m</span></div>
         {groups.map((g) => (
@@ -371,6 +372,27 @@ export function SupplyMap({ d }: { d: Resp }) {
       </div>
     </div>
   );
+}
+
+function cellStyle(cells: { g: GroupKey; bg: string; ring: string }[], i: number, sep: 'gap' | 'tone' | 'cushion' | 'grouped'): React.CSSProperties {
+  const c = cells[i];
+  if (sep === 'gap') return { background: c.bg, boxShadow: c.ring };
+  const sh: string[] = c.ring === 'none' ? [] : [c.ring];
+  const line = `inset 0 0 0 0.5px color-mix(in srgb, ${c.bg} 62%, black)`;
+  if (sep === 'cushion') {
+    sh.push(`inset 0 0 3px 0.5px color-mix(in srgb, ${c.bg} 45%, black)`);
+    return { borderRadius: 0, boxShadow: sh.join(', '), background: c.bg };
+  }
+  sh.push(line);
+  if (sep === 'grouped') {
+    const other = (j: number) => j >= 0 && j < cells.length && cells[j].g !== c.g;
+    const col = i % 10;
+    if (col < 9 && other(i + 1)) sh.push('inset -1.5px 0 0 var(--panel)');
+    if (col > 0 && other(i - 1)) sh.push('inset 1.5px 0 0 var(--panel)');
+    if (other(i + 10)) sh.push('inset 0 -1.5px 0 var(--panel)');
+    if (other(i - 10)) sh.push('inset 0 1.5px 0 var(--panel)');
+  }
+  return { background: c.bg, borderRadius: 0, boxShadow: sh.join(', ') };
 }
 
 // ---- tiles ---------------------------------------------------------------------
