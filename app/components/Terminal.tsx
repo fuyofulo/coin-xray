@@ -6,21 +6,15 @@ import {
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import type { CoinMeta } from '@/lib/source';
-import type { ChainSignals, FeedRow, GroupKey, HolderRow, Minute, Mark, Xray } from '@/lib/types';
+import type { ChainSignals, FeedRow, HolderRow, Minute, Mark, Xray } from '@/lib/types';
 import { PasteBox } from './PasteBox';
+import { Treemap } from './SupplyOptions';
 import x from './x.module.css';
 
 type Resp = { meta: CoinMeta; xray: Xray; usage: { calls: number; cap: number } };
 
 const POLL_MS = 5000; // the server shares its own refresh times, so this costs no extra CoinGecko calls
 
-const GROUP: Record<GroupKey, { label: string; color: string }> = {
-  pool: { label: 'pool', color: 'var(--c-pool)' },
-  launch: { label: 'launch buyers', color: 'var(--c-launch)' },
-  top: { label: 'top 10', color: 'var(--c-top)' },
-  dev: { label: 'dev', color: 'var(--c-dev)' },
-  rest: { label: 'everyone else', color: 'var(--c-rest)' },
-};
 const TAG_STYLE: Record<string, [string, string]> = {
   DEV: ['#2a2f37', '#eef2f6'],
   LB: ['#2e2310', '#f2b33d'],
@@ -164,8 +158,7 @@ function Body({ d, min, setMin }: { d: Resp; min: number; setMin: (n: number) =>
         </section>
 
         <section className={`${x.p} ${x.s6}`}>
-          <div className={x.ph}><b>SUPPLY MAP</b><span>1 cell = 1% of supply</span><span className={x.right}>ring = changed hands · 15m</span></div>
-          <SupplyMap d={d} />
+          <Treemap d={d} />
           {holdersLocked && !xray.chain && (
             <div className={x.lock}>
               <b>Top holders and launch buyers need CoinGecko&apos;s Analyst key.</b> This free key sees the pool{meta.poolTokensEstimated ? ' (estimated from its liquidity)' : ''} and the dev; everything else counts as &ldquo;everyone else&rdquo;.
@@ -299,76 +292,6 @@ function Chart({ minutes, marks, since, ath }: { minutes: Minute[]; marks: Mark[
     <div className={x.chart}>
       <div ref={box} className={x.chartBox} role="img" aria-label="Market cap per minute as candles, with volume and tracked sales" />
       {minutes.length < 1 && <div className={x.empty}>No trades yet.</div>}
-    </div>
-  );
-}
-
-// ---- supply map ----------------------------------------------------------------
-export function SupplyMap({ d }: { d: Resp }) {
-  const { xray, meta } = d;
-  const order: GroupKey[] = ['pool', 'launch', 'top', 'dev', 'rest'];
-  const groups = order.map((k) => xray.groups.find((g) => g.key === k) ?? { key: k, pct: 0, d5m: 0, d15m: 0 });
-  // 100 cells by largest remainder
-  const base = groups.map((g) => Math.floor(Math.max(0, g.pct)));
-  let left = 100 - base.reduce((a, b) => a + b, 0);
-  groups
-    .map((g, i) => ({ i, r: Math.max(0, g.pct) - base[i] }))
-    .sort((a, b) => b.r - a.r)
-    .forEach(({ i }) => { if (left > 0) { base[i]++; left--; } });
-  // rings: cells that changed hands in 15 min, drawn on the receiving group in the giver's colour
-  const rings = new Map<GroupKey, { from: GroupKey; n: number }[]>();
-  for (const f of xray.flows15m) {
-    const n = Math.round(f.pct);
-    if (n > 0) rings.set(f.to, [...(rings.get(f.to) ?? []), { from: f.from, n }]);
-  }
-  const cells: { bg: string; ring: string }[] = [];
-  groups.forEach((g, gi) => {
-    const rs = [...(rings.get(g.key) ?? [])];
-    for (let c = 0; c < base[gi]; c++) {
-      let ring = 'none';
-      const r = rs[0];
-      if (r) { ring = `inset 0 0 0 2px ${GROUP[r.from].color}`; if (--r.n <= 0) rs.shift(); }
-      cells.push({ bg: GROUP[g.key].color, ring });
-    }
-  });
-  const subOf = (k: GroupKey) =>
-    k === 'pool' ? `${meta.dex ?? 'pool'}${meta.poolTokensEstimated ? ' · estimated' : ''}`
-    : k === 'launch' ? (xray.launchBuyerWallets.length ? `${xray.launchBuyerWallets.length} first buyers` : 'needs Analyst key')
-    : k === 'top' ? (xray.topHolders.length ? `${Math.min(10, xray.topHolders.length)} wallets` : 'needs Analyst key')
-    : k === 'dev' ? (meta.dev ? short(meta.dev) : 'unknown')
-    : xray.stats.holders != null ? `${xray.stats.holders.toLocaleString('en-US')} holders in all` : '';
-  const maxFlow = Math.max(0.01, ...xray.flows15m.map((f) => f.pct));
-  return (
-    <div className={x.map}>
-      <div className={x.cells}>{cells.map((c, i) => <div key={i} style={{ background: c.bg, boxShadow: c.ring }} />)}</div>
-      <div className={x.groups}>
-        <div className={`${x.tr} ${x.gr} ${x.k}`}><span /><span>group</span><span className={x.num}>now</span><span className={x.num}>5m</span><span className={x.num}>15m</span></div>
-        {groups.map((g) => (
-          <div key={g.key} className={`${x.tr} ${x.gr}`}>
-            <span className={x.sw} style={{ background: GROUP[g.key].color }} />
-            <span style={{ lineHeight: 1.15 }}>{GROUP[g.key].label}<br /><span style={{ color: 'var(--dim)', fontSize: 10 }}>{subOf(g.key)}</span></span>
-            <span className={x.num} style={{ color: 'var(--bright)' }}>{g.pct.toFixed(1)}</span>
-            <span className={x.num} style={{ color: dcol(g.d5m) }}>{sgn(g.d5m)}</span>
-            <span className={x.num} style={{ color: dcol(g.d15m) }}>{sgn(g.d15m)}</span>
-          </div>
-        ))}
-        {xray.flows15m.length > 0 && (
-          <>
-            <div className={x.k} style={{ marginTop: 12 }}>15m flow, % of supply</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
-              {xray.flows15m.map((f) => (
-                <div key={`${f.from}${f.to}`} className={x.flow}>
-                  <span className={x.sw} style={{ background: GROUP[f.from].color }} title={GROUP[f.from].label} />
-                  <span style={{ color: 'var(--dim)' }}>→</span>
-                  <span className={x.sw} style={{ background: GROUP[f.to].color }} title={GROUP[f.to].label} />
-                  <div className={x.track}><div style={{ width: `${(f.pct / maxFlow) * 100}%`, background: GROUP[f.from].color }} /></div>
-                  <span style={{ width: 40, textAlign: 'right', color: 'var(--bright)' }}>{f.pct.toFixed(1)}</span>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
     </div>
   );
 }

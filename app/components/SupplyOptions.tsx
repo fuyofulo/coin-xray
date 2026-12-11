@@ -10,10 +10,10 @@ import type { GroupKey, Xray } from '@/lib/types';
 export type Resp = { meta: CoinMeta; xray: Xray };
 export type Palette = { name: string; what: string; c: Record<GroupKey, string>; pool?: 'hatch' | 'cross' | 'waves' };
 
-// locked 11 Dec (owner): original colours, pink top 10, lime dev, original teal everyone else, no lines
+// locked 11 Dec (owner): light grey hatched pool, original amber launch buyers, pink top 10, lime dev, original teal everyone else, no lines
 export const LOCKED: Palette = {
-  name: 'locked', what: 'mix A, lime dev, no lines',
-  c: { pool: '#2b3747', launch: '#f2b33d', top: '#ff5d8f', dev: '#a3e635', rest: '#2fc4a8' },
+  name: 'locked', what: 'mix A, lime dev, grey hatched pool, no lines',
+  c: { pool: '#a9b8c9', launch: '#f2b33d', top: '#ff5d8f', dev: '#a3e635', rest: '#2fc4a8' }, pool: 'hatch',
 };
 // round 7: owner picked the light grey pool; patterns on it (lines lighter than the grey, never darker)
 const GREY = { ...LOCKED.c, pool: '#a9b8c9' };
