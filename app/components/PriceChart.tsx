@@ -659,19 +659,6 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
     const best = Math.min(...near.map((b) => gapTo(b, h)));
     return near.filter((b) => gapTo(b, h) === best).sort((a, b) => b.tot - a.tot);
   })();
-  const walletsOf = (b: Burst, g: GroupKey) => {
-    const by = new Map<string, { name: string; pct: number }>();
-    for (let i = b.i0; i <= b.i1; i++) {
-      const src = b.side === 'sell' ? marks.find((m) => m.minute === i)?.sells : buyMarks.find((m) => m.minute === i)?.buys;
-      for (const t of src ?? []) {
-        if (t.group !== g) continue;
-        const o = by.get(t.wallet) ?? { name: t.tag ?? short(t.wallet), pct: 0 };
-        o.pct += t.pct;
-        by.set(t.wallet, o);
-      }
-    }
-    return [...by.values()].sort((p, q) => q.pct - p.pct);
-  };
   const hereWho = (e: Ev) => {
     const src = e.side === 'sell' ? marks.find((m) => m.minute === e.i)?.sells : buyMarks.find((m) => m.minute === e.i)?.buys;
     return (src ?? []).filter((t) => t.group === e.g);
@@ -745,26 +732,12 @@ export function PriceChart({ minutes, marks, buyMarks, ath, look, skin, title = 
                     <span style={{ color: S.axis }}>{b.i1 > b.i0 ? `${hm(minutes[b.i0].t)}–${hm(minutes[b.i1].t)}` : hm(minutes[b.i0].t)}</span>
                     <span style={{ color: sideCol(b.side), fontWeight: 700 }}>{verb} {pc(b.tot)}</span>
                   </div>
-                  {[...b.by].sort((p, q) => q[1] - p[1]).map(([g, p]) => {
-                    const ws = boxBursts.length > 1 ? [] : walletsOf(b, g); // two bursts at once: groups only, so the box stays short
-                    return (
-                      <div key={g}>
-                        <div className={x.tipRow}>
-                          <span style={{ color: S.bright }}><i style={{ background: COL[g], width: 8, height: 8, borderRadius: 2 }} />{WHO[g]} {verb}</span>
-                          <span style={{ color: sideCol(b.side), fontWeight: 700 }}>{pc(p)}</span>
-                        </div>
-                        {ws.length > 1 && ws.slice(0, 3).map((t) => (
-                          <div key={t.name} className={x.tipRow} style={{ paddingLeft: 14, fontSize: 10.5, lineHeight: '15px' }}>
-                            <span style={{ color: S.axis }}>{t.name}</span><span style={{ color: S.axis }}>{pc(t.pct)}</span>
-                          </div>
-                        ))}
-                        {ws.length === 1 && (
-                          <div className={x.tipRow} style={{ paddingLeft: 14, fontSize: 10.5, lineHeight: '15px' }}><span style={{ color: S.axis }}>{ws[0].name}</span><span /></div>
-                        )}
-                        {ws.length > 3 && <div className={x.tipRow} style={{ paddingLeft: 14, fontSize: 10.5, lineHeight: '15px', color: S.axis }}>+{ws.length - 3} more</div>}
-                      </div>
-                    );
-                  })}
+                  {[...b.by].sort((p, q) => q[1] - p[1]).map(([g, p]) => (
+                    <div key={g} className={x.tipRow}>
+                      <span style={{ color: S.bright }}><i style={{ background: COL[g], width: 8, height: 8, borderRadius: 2 }} />{WHO[g]} {verb}</span>
+                      <span style={{ color: sideCol(b.side), fontWeight: 700 }}>{pc(p)}</span>
+                    </div>
+                  ))}
                 </div>
               );
             })}
